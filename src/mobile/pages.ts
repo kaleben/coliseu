@@ -128,7 +128,8 @@ function usageMeters(u: Usage | undefined, long: string) {
     return `<div class="pg-note warn">${rate ? t("limite de consultas: tenta de novo em instantes") : t("uso indisponível")}</div>`;
   }
   const stale = u.stale && u.fetchedAt ? `<div class="pg-note">${t("atualizado {age}", { age: age(u.fetchedAt) })}</div>` : "";
-  return meter("5h", u.fiveHour) + meter(long, u.sevenDay) + stale;
+  const models = (u.models ?? []).map((m) => meter(m.span === "7d" ? m.model : `${m.model} ${m.span}`, m.window)).join("");
+  return meter("5h", u.fiveHour) + meter(long, u.sevenDay) + models + stale;
 }
 
 export function accountsTab(host: AppHost): AppTab {

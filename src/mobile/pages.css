@@ -118,7 +118,7 @@
 #app-home .pg-usage .chk { margin-left: auto; display: flex; color: var(--app-accent); }
 #app-home .pg-meter {
   display: grid;
-  grid-template-columns: 30px 1fr 40px 92px;
+  grid-template-columns: minmax(30px, auto) 1fr 40px 92px;
   align-items: center;
   gap: 10px;
   font-size: 13px;
