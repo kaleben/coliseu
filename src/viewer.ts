@@ -4,6 +4,7 @@ import type * as Monaco from "monaco-editor";
 import { api, type FsContent } from "./transport";
 import { icon } from "./icons";
 import { esc } from "./labels";
+import { t } from "./i18n";
 
 export interface ViewerHost {
   show(): void;
@@ -82,25 +83,25 @@ function renderTabs() {
     .map(
       (x, i) => `<div class="fv-tab ${i === active ? "active" : ""}${dirty(x) ? " dirty" : ""}" data-i="${i}" title="${esc(x.path)}">
         ${icon("fileBlank", 13)}<span>${esc(baseName(x.path))}</span>
-        <button class="icon" data-act="close-tab" data-i="${i}" title="Fechar">${dirty(x) ? '<i class="fv-dot"></i>' : ""}${icon("x", 12)}</button></div>`,
+        <button class="icon" data-act="close-tab" data-i="${i}" title="${t("Fechar")}">${dirty(x) ? '<i class="fv-dot"></i>' : ""}${icon("x", 12)}</button></div>`,
     )
     .join("");
 }
 
 function renderBar(f: OpenFile) {
   const md = isMarkdown(f.path) && editable(f);
-  const ro = f.content && !editable(f) ? `<span class="fv-meta">somente leitura</span>` : "";
+  const ro = f.content && !editable(f) ? `<span class="fv-meta">${t("somente leitura")}</span>` : "";
   barEl.innerHTML = `
     <span class="fv-path" title="${esc(f.path)}">${esc(f.path)}</span>
     ${ro}${f.content ? `<span class="fv-meta">${kb(f.content.size)}</span>` : ""}
     ${md ? `<div class="seg">
-        <button class="${f.preview ? "on" : ""}" data-act="preview">Visualizar</button>
-        <button class="${f.preview ? "" : "on"}" data-act="source">Editar</button></div>` : ""}
-    ${editable(f) ? `<button class="fv-save ${dirty(f) ? "on" : ""}" data-act="save" title="Salvar (Ctrl/Cmd+S)" ${dirty(f) && !f.saving ? "" : "disabled"}>${f.saving ? "Salvando…" : "Salvar"}</button>` : ""}
-    <button class="icon" data-act="reload" title="Recarregar do disco">${icon("refresh", 14)}</button>
-    <button class="icon" data-act="copy" title="Copiar caminho">${icon("copy", 14)}</button>
-    <button class="icon" data-act="external" title="Abrir no app padrão">${icon("external", 14)}</button>
-    <button class="icon" data-act="close" title="Voltar aos terminais">${icon("x", 14)}</button>`;
+        <button class="${f.preview ? "on" : ""}" data-act="preview">${t("Visualizar")}</button>
+        <button class="${f.preview ? "" : "on"}" data-act="source">${t("Editar")}</button></div>` : ""}
+    ${editable(f) ? `<button class="fv-save ${dirty(f) ? "on" : ""}" data-act="save" title="${t("Salvar (Ctrl/Cmd+S)")}" ${dirty(f) && !f.saving ? "" : "disabled"}>${f.saving ? t("Salvando…") : t("Salvar")}</button>` : ""}
+    <button class="icon" data-act="reload" title="${t("Recarregar do disco")}">${icon("refresh", 14)}</button>
+    <button class="icon" data-act="copy" title="${t("Copiar caminho")}">${icon("copy", 14)}</button>
+    <button class="icon" data-act="external" title="${t("Abrir no app padrão")}">${icon("external", 14)}</button>
+    <button class="icon" data-act="close" title="${t("Voltar aos terminais")}">${icon("x", 14)}</button>`;
 }
 
 function show(which: "editor" | "preview" | "message", html = "") {
@@ -127,8 +128,8 @@ async function render() {
   renderTabs();
   renderBar(f);
   if (f.error) return show("message", esc(f.error));
-  if (!f.content) return show("message", `${icon("loader", 14, "spin")} carregando…`);
-  if (f.content.binary) return show("message", `Arquivo binário (${kb(f.content.size)}). Use "Abrir no app padrão".`);
+  if (!f.content) return show("message", `${icon("loader", 14, "spin")} ${t("carregando…")}`);
+  if (f.content.binary) return show("message", t("Arquivo binário ({size}). Use \"Abrir no app padrão\".", { size: kb(f.content.size) }));
   if (f.preview && isMarkdown(f.path)) return renderPreview(f);
   const ed = await ensureEditor();
   if (files[active] !== f) return;
@@ -150,7 +151,7 @@ async function render() {
   ed.updateOptions({ readOnly: !editable(f) });
   show("editor");
   if (f.content.truncated) {
-    host.toast(`Mostrando os primeiros 2 MB de ${kb(f.content.size)} (somente leitura).`);
+    host.toast(t("Mostrando os primeiros 2 MB de {size} (somente leitura).", { size: kb(f.content.size) }));
   }
   ed.focus();
 }
@@ -161,7 +162,7 @@ async function load(f: OpenFile) {
     f.content = await api.fsRead(f.path);
     f.mtime = f.content.mtime;
   } catch (e) {
-    f.error = `Não deu para abrir: ${e}`;
+    f.error = t("Não deu para abrir: {error}", { error: String(e) });
   }
   if (files[active] === f) void render();
 }
@@ -197,10 +198,10 @@ async function save(f: OpenFile, overwrite = false) {
     if (e === "changed-on-disk") {
       f.saving = false;
       const ok = await host.confirm(
-        `<b>${esc(baseName(f.path))}</b> mudou no disco depois que você abriu.<br>Sobrescrever com a sua versão?`,
+        t("<b>{name}</b> mudou no disco depois que você abriu.<br>Sobrescrever com a sua versão?", { name: esc(baseName(f.path)) }),
       );
       if (ok) return save(f, true);
-    } else host.toast(`Não deu para salvar: ${e}`);
+    } else host.toast(t("Não deu para salvar: {error}", { error: String(e) }));
   } finally {
     f.saving = false;
     renderTabs();
@@ -226,7 +227,7 @@ export function viewerHasUnsaved() {
 
 async function closeTab(i: number) {
   const f = files[i];
-  if (dirty(f) && !(await host.confirm(`Descartar as alterações em <b>${esc(baseName(f.path))}</b>?`))) return;
+  if (dirty(f) && !(await host.confirm(t("Descartar as alterações em <b>{name}</b>?", { name: esc(baseName(f.path)) })))) return;
   if (editor?.getModel() === f.model) editor?.setModel(null);
   f.model?.dispose();
   files.splice(i, 1);
@@ -251,8 +252,8 @@ export function initViewer(h: ViewerHost) {
   messageEl = root.querySelector(".fv-empty")!;
 
   root.addEventListener("click", async (ev) => {
-    const t = ev.target as HTMLElement;
-    const btn = t.closest<HTMLElement>("[data-act]");
+    const target = ev.target as HTMLElement;
+    const btn = target.closest<HTMLElement>("[data-act]");
     const f = files[active];
     if (btn) {
       ev.stopPropagation();
@@ -263,14 +264,14 @@ export function initViewer(h: ViewerHost) {
         case "source": f.preview = false; return render();
         case "save": return save(f);
         case "reload":
-          if (dirty(f) && !(await host.confirm(`Descartar as alterações e recarregar <b>${esc(baseName(f.path))}</b>?`))) return;
+          if (dirty(f) && !(await host.confirm(t("Descartar as alterações e recarregar <b>{name}</b>?", { name: esc(baseName(f.path)) })))) return;
           return syncFromDisk(f, true);
-        case "copy": return void api.clipboardWrite(f.path).then(() => host.toast("Caminho copiado"));
+        case "copy": return void api.clipboardWrite(f.path).then(() => host.toast(t("Caminho copiado")));
         case "external": return void api.fsOpen(f.path).catch((e) => host.toast(`${e}`));
       }
       return;
     }
-    const tab = t.closest<HTMLElement>(".fv-tab");
+    const tab = target.closest<HTMLElement>(".fv-tab");
     if (tab) {
       active = Number(tab.dataset.i);
       void syncFromDisk(files[active]);

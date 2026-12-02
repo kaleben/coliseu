@@ -1,6 +1,7 @@
 // Notificações no celular (Web Push — docs/NOTIFY_SPEC.md): registra o
 // service worker e inscreve este aparelho no desktop.
 import { api } from "../transport";
+import { t } from "../i18n";
 
 export type PushState =
   /** Navegador sem suporte ou página sem HTTPS. */
@@ -67,7 +68,7 @@ export async function enablePush(): Promise<PushState> {
   if (!reg) await navigator.serviceWorker.register("/sw.js", { scope: "/" });
   const r = (reg = await Promise.race([
     navigator.serviceWorker.ready,
-    new Promise<never>((_, rej) => setTimeout(() => rej(new Error("o app não terminou de instalar; recarregue a página e tente de novo")), 10_000)),
+    new Promise<never>((_, rej) => setTimeout(() => rej(new Error(t("o app não terminou de instalar; recarregue a página e tente de novo"))), 10_000)),
   ]));
   const key = b64urlToBytes(await api.pushKey());
   let sub = await r.pushManager.getSubscription();
@@ -95,7 +96,7 @@ export async function disablePush() {
 export async function testPush() {
   const r = reg ?? (await navigator.serviceWorker.getRegistration("/")) ?? null;
   const sub = await r?.pushManager.getSubscription();
-  if (!sub) throw new Error("notificações não estão ativas neste celular");
+  if (!sub) throw new Error(t("notificações não estão ativas neste celular"));
   await api.pushTest(sub.endpoint);
 }
 
@@ -108,8 +109,8 @@ async function register(sub: PushSubscription) {
 /** "Chrome · Android" — só para reconhecer o aparelho na lista do desktop. */
 function deviceLabel() {
   const ua = navigator.userAgent;
-  const os = /Android/.test(ua) ? "Android" : /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "iPad" : /iPhone/.test(ua) ? "iPhone" : /Mac/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "outro";
-  const br = /SamsungBrowser/.test(ua) ? "Samsung Internet" : /Edg\//.test(ua) ? "Edge" : /Firefox/.test(ua) ? "Firefox" : /Chrome/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : "Navegador";
+  const os = /Android/.test(ua) ? "Android" : /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "iPad" : /iPhone/.test(ua) ? "iPhone" : /Mac/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : t("outro");
+  const br = /SamsungBrowser/.test(ua) ? "Samsung Internet" : /Edg\//.test(ua) ? "Edge" : /Firefox/.test(ua) ? "Firefox" : /Chrome/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : t("Navegador");
   return `${br} · ${os}`;
 }
 

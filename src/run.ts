@@ -1,5 +1,6 @@
 import { Pane } from "./pane";
 import { icon } from "./icons";
+import { t } from "./i18n";
 import { esc } from "./labels";
 import { api, type Config, type Group, type Proc, type ProcStatus, type ProcSuggestion } from "./transport";
 
@@ -87,7 +88,7 @@ async function poll() {
     if (before?.running && !now) {
       const long = Date.now() - (since.get(p.id) ?? Date.now()) >= 15_000;
       since.delete(p.id);
-      if (!interrupted.delete(p.id) && long) api.notify(`${p.name}: ${before.command} terminou`, shortPath(p.cwd), undefined, true);
+      if (!interrupted.delete(p.id) && long) api.notify(t("{name}: {command} terminou", { name: p.name, command: before.command }), shortPath(p.cwd), undefined, true);
     }
   }
   status = next;
@@ -117,62 +118,62 @@ function groupTabs(groups: Group[]) {
 
 function pickerPanel() {
   if (picker === "folder") {
-    return `<div class="run-picker"><span class="run-picker-label">Abrir janela em</span>${folders(group())
+    return `<div class="run-picker"><span class="run-picker-label">${t("Abrir janela em")}</span>${folders(group())
       .map((f) => `<button class="proj-pill" data-new-in="${esc(f)}">${icon("folderClosed", 13)}<span>${esc(folderName(f))}</span><small>${esc(shortPath(f))}</small></button>`)
       .join("")}</div>`;
   }
   if (picker === "commands") {
     const body =
       suggestions === null
-        ? `<span class="run-hint">Lendo os package.json do projeto…</span>`
+        ? `<span class="run-hint">${t("Lendo os package.json do projeto…")}</span>`
         : suggestions.length
           ? suggestions
               .map((s, i) => `<button class="proj-pill" data-sug="${i}" title="${esc(s.cwd)}">${icon("play", 12)}<span>${esc(s.cmd)}</span><small>${esc(folderName(s.cwd))}</small></button>`)
               .join("")
-          : `<span class="run-hint">Nenhum script <code>dev</code>, <code>start</code> ou <code>docker compose</code> nas pastas deste projeto.</span>`;
-    return `<div class="run-picker"><span class="run-picker-label">Abrir janela rodando</span>${body}</div>`;
+          : `<span class="run-hint">${t("Nenhum script <code>dev</code>, <code>start</code> ou <code>docker compose</code> nas pastas deste projeto.")}</span>`;
+    return `<div class="run-picker"><span class="run-picker-label">${t("Abrir janela rodando")}</span>${body}</div>`;
   }
   return "";
 }
 
 function emptyState() {
   return `<div class="run-empty">${icon("terminal", 24)}
-    <h3>Janelas do projeto</h3>
-    <p>Terminais pequenos para deixar rodando <code>npm run dev</code>, uma migration, um <code>docker compose up</code>… sem ocupar as abas. Cada projeto tem as suas.</p>
-    <div class="run-empty-actions"><button class="btn" data-act="commands">${icon("sparkles", 14)} Comandos do projeto</button>
-    <button class="btn primary" data-act="add">${icon("plus", 14)} Nova janela</button></div></div>`;
+    <h3>${t("Janelas do projeto")}</h3>
+    <p>${t("Terminais pequenos para deixar rodando <code>npm run dev</code>, uma migration, um <code>docker compose up</code>… sem ocupar as abas. Cada projeto tem as suas.")}</p>
+    <div class="run-empty-actions"><button class="btn" data-act="commands">${icon("sparkles", 14)} ${t("Comandos do projeto")}</button>
+    <button class="btn primary" data-act="add">${icon("plus", 14)} ${t("Nova janela")}</button></div></div>`;
 }
 
 function tileHead(p: Proc) {
   const st = status[p.id];
   const state = st?.running ? "running" : st?.alive ? "idle" : "off";
-  const now = st?.running ? `<span class="run-cmd" title="Rodando agora">${esc(st.command)}</span>` : "";
-  const port = st?.running && st.port ? `<a class="run-port" data-open="${st.port}" title="Abrir no navegador">localhost:${st.port} ${icon("external", 11)}</a>` : "";
+  const now = st?.running ? `<span class="run-cmd" title="${t("Rodando agora")}">${esc(st.command)}</span>` : "";
+  const port = st?.running && st.port ? `<a class="run-port" data-open="${st.port}" title="${t("Abrir no navegador")}">localhost:${st.port} ${icon("external", 11)}</a>` : "";
   return `<span class="run-dot ${state}"></span>
-    <div class="run-title" title="Dois cliques para renomear"><b>${esc(p.name)}</b><small>${esc(shortPath(p.cwd))}</small></div>${now}${port}
+    <div class="run-title" title="${t("Dois cliques para renomear")}"><b>${esc(p.name)}</b><small>${esc(shortPath(p.cwd))}</small></div>${now}${port}
     <span class="spacer"></span>
-    ${st?.running ? `<button class="icon" data-act="interrupt" title="Interromper (Ctrl+C)">${icon("stop", 13)}</button>` : ""}
-    <button class="icon" data-act="max" title="${maximized === p.id ? "Restaurar" : "Maximizar"}">${icon(maximized === p.id ? "minimize" : "maximize", 13)}</button>
-    <button class="icon" data-act="close" title="Fechar janela">${icon("x", 14)}</button>`;
+    ${st?.running ? `<button class="icon" data-act="interrupt" title="${t("Interromper (Ctrl+C)")}">${icon("stop", 13)}</button>` : ""}
+    <button class="icon" data-act="max" title="${maximized === p.id ? t("Restaurar") : t("Maximizar")}">${icon(maximized === p.id ? "minimize" : "maximize", 13)}</button>
+    <button class="icon" data-act="close" title="${t("Fechar janela")}">${icon("x", 14)}</button>`;
 }
 
 function ensureTile(p: Proc) {
-  let t = tiles.get(p.id);
-  if (!t) {
-    t = document.createElement("section");
-    t.className = "run-tile";
-    t.dataset.proc = p.id;
-    t.innerHTML = `<header class="run-head"></header><div class="run-body"></div>`;
-    t.style.height = `${heightOf(p.id)}px`;
-    const el = t;
+  let tile = tiles.get(p.id);
+  if (!tile) {
+    tile = document.createElement("section");
+    tile.className = "run-tile";
+    tile.dataset.proc = p.id;
+    tile.innerHTML = `<header class="run-head"></header><div class="run-body"></div>`;
+    tile.style.height = `${heightOf(p.id)}px`;
+    const el = tile;
     new ResizeObserver(() => {
       if (maximized !== p.id && el.offsetHeight > 0) store(`coliseu.run.h.${p.id}`, String(el.offsetHeight));
     }).observe(el);
-    tiles.set(p.id, t);
+    tiles.set(p.id, tile);
   }
-  t.querySelector<HTMLElement>(".run-head")!.innerHTML = tileHead(p);
-  t.classList.toggle("max", maximized === p.id);
-  const body = t.querySelector<HTMLElement>(".run-body")!;
+  tile.querySelector<HTMLElement>(".run-head")!.innerHTML = tileHead(p);
+  tile.classList.toggle("max", maximized === p.id);
+  const body = tile.querySelector<HTMLElement>(".run-body")!;
   if (status[p.id]?.alive) {
     let pane = panes.get(p.id);
     if (!pane) {
@@ -187,11 +188,11 @@ function ensureTile(p: Proc) {
   } else {
     disposePane(p.id);
     if (!body.querySelector(".run-off")) {
-      body.innerHTML = `<div class="run-off"><p>O terminal desta janela foi encerrado.</p>
-        <button class="btn sm" data-act="reopen">${icon("restart", 12)} Reabrir</button></div>`;
+      body.innerHTML = `<div class="run-off"><p>${t("O terminal desta janela foi encerrado.")}</p>
+        <button class="btn sm" data-act="reopen">${icon("restart", 12)} ${t("Reabrir")}</button></div>`;
     }
   }
-  return t;
+  return tile;
 }
 
 export function renderRun() {
@@ -203,9 +204,9 @@ export function renderRun() {
     root.innerHTML = `<div class="run-bar"></div><div class="run-picker-wrap"></div><div class="run-grid"></div>`;
   }
   root.querySelector<HTMLElement>(".run-bar")!.innerHTML = `<div class="run-groups">${groupTabs(groups)}</div><span class="spacer"></span>
-    <div class="seg" title="Colunas">${[1, 2, 3].map((n) => `<button class="${columns() === n ? "on" : ""}" data-cols="${n}">${n}</button>`).join("")}</div>
-    <button class="btn sm ${picker === "commands" ? "on" : ""}" data-act="commands">${icon("sparkles", 12)} Comandos</button>
-    <button class="btn sm primary ${picker === "folder" ? "on" : ""}" data-act="add">${icon("plus", 12)} Janela</button>`;
+    <div class="seg" title="${t("Colunas")}">${[1, 2, 3].map((n) => `<button class="${columns() === n ? "on" : ""}" data-cols="${n}">${n}</button>`).join("")}</div>
+    <button class="btn sm ${picker === "commands" ? "on" : ""}" data-act="commands">${icon("sparkles", 12)} ${t("Comandos")}</button>
+    <button class="btn sm primary ${picker === "folder" ? "on" : ""}" data-act="add">${icon("plus", 12)} ${t("Janela")}</button>`;
   root.querySelector<HTMLElement>(".run-picker-wrap")!.innerHTML = pickerPanel();
   const grid = root.querySelector<HTMLElement>(".run-grid")!;
   grid.style.setProperty("--cols", String(columns()));
@@ -263,7 +264,7 @@ export async function openRunWindow(gid: string, cwd: string, cmd: string, name:
 
 async function rename(p: Proc) {
   if (!host) return;
-  const r = await host.form("Renomear janela", [{ key: "name", label: "Nome", value: p.name }]);
+  const r = await host.form(t("Renomear janela"), [{ key: "name", label: t("Nome"), value: p.name }]);
   if (!r || typeof r === "string" || !r.name?.trim()) return;
   host.setCfg(await api.procUpsert!({ ...p, name: r.name.trim() }));
   renderRun();
@@ -272,7 +273,7 @@ async function rename(p: Proc) {
 async function close(p: Proc) {
   if (!host) return;
   const st = status[p.id];
-  if (st?.running && !confirm(`${p.name} está rodando ${st.command}. Fechar mesmo assim?`)) return;
+  if (st?.running && !confirm(t("{name} está rodando {command}. Fechar mesmo assim?", { name: p.name, command: st.command }))) return;
   interrupted.add(p.id);
   if (maximized === p.id) maximized = null;
   host.setCfg(await api.procRemove!(p.id));

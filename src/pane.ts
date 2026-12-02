@@ -8,6 +8,7 @@ import { SearchAddon, type ISearchOptions } from "@xterm/addon-search";
 import "@xterm/xterm/css/xterm.css";
 import { api } from "./transport";
 import { icon } from "./icons";
+import { t } from "./i18n";
 
 /** Aparência atual dos terminais (tema, fonte, tamanho). */
 export interface Look {
@@ -303,7 +304,7 @@ export class Pane {
       if (this.el.isConnected && this.el.offsetWidth) this.claim();
     } catch (e) {
       this.attached = false;
-      this.term.write(`\r\n\x1b[31m[coliseu] falha ao conectar: ${e}\x1b[0m\r\n`);
+      this.term.write(`\r\n\x1b[31m${t("[coliseu] falha ao conectar: {error}", { error: String(e) })}\x1b[0m\r\n`);
     }
   }
 
@@ -440,7 +441,7 @@ export class Pane {
     } catch {
       found = false; // regex inválida
     }
-    if (!found) this.setCount("0 resultados");
+    if (!found) this.setCount(t("0 resultados"));
   }
 
   private setCount(text: string) {
@@ -450,14 +451,14 @@ export class Pane {
   private buildSearchBar() {
     const bar = document.createElement("div");
     bar.className = "searchbar";
-    bar.innerHTML = `${icon("search", 14, "lead")}<input placeholder="Buscar no terminal" spellcheck="false" />
+    bar.innerHTML = `${icon("search", 14, "lead")}<input placeholder="${t("Buscar no terminal")}" spellcheck="false" />
       <span class="count"></span>
-      <button class="opt" data-opt="case" title="Diferenciar maiúsculas">${icon("caseSensitive", 15)}</button>
-      <button class="opt" data-opt="regex" title="Expressão regular">${icon("regex", 15)}</button>
+      <button class="opt" data-opt="case" title="${t("Diferenciar maiúsculas")}">${icon("caseSensitive", 15)}</button>
+      <button class="opt" data-opt="regex" title="${t("Expressão regular")}">${icon("regex", 15)}</button>
       <span class="sep"></span>
-      <button data-act="prev" title="Anterior (Shift+Enter)">${icon("arrowUp", 15)}</button>
-      <button data-act="next" title="Próximo (Enter)">${icon("arrowDown", 15)}</button>
-      <button data-act="close" title="Fechar (Esc)">${icon("x", 15)}</button>`;
+      <button data-act="prev" title="${t("Anterior (Shift+Enter)")}">${icon("arrowUp", 15)}</button>
+      <button data-act="next" title="${t("Próximo (Enter)")}">${icon("arrowDown", 15)}</button>
+      <button data-act="close" title="${t("Fechar (Esc)")}">${icon("x", 15)}</button>`;
     const input = bar.querySelector<HTMLInputElement>("input")!;
     input.addEventListener("input", () => this.find(1, true));
     input.addEventListener("keydown", (e) => {
@@ -486,9 +487,9 @@ export class Pane {
       if (b.dataset.act !== "close") input.focus();
     });
     this.search.onDidChangeResults(({ resultIndex, resultCount }) => {
-      if (resultCount === 0) this.setCount(input.value ? "0 resultados" : "");
+      if (resultCount === 0) this.setCount(input.value ? t("0 resultados") : "");
       else if (resultIndex < 0) this.setCount(`${resultCount}+`);
-      else this.setCount(`${resultIndex + 1} de ${resultCount}`);
+      else this.setCount(t("{index} de {count}", { index: resultIndex + 1, count: resultCount }));
     });
     this.el.appendChild(bar);
     return bar;

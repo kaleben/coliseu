@@ -6,6 +6,7 @@ import { api, type Account, type Group, type NavegadorCheck, type SetupCheck } f
 import { settings } from "./settings";
 import { Pane } from "./pane";
 import { esc } from "./labels";
+import { localized, t } from "./i18n";
 
 /** Terminais temporários das linhas de comando: o layout principal não abre aba para eles. */
 export const setupTerms = new Set<string>();
@@ -30,13 +31,13 @@ const PKG: Record<string, string> = IS_MAC
   ? { tmux: "tmux", node: "node", gh: "gh" }
   : { tmux: "tmux", node: "nodejs", gh: "gh", xdotool: "xdotool" };
 const pkgInstall = (pkgs: string[]) => (IS_MAC ? `brew install ${pkgs.join(" ")}` : `sudo apt install -y ${pkgs.join(" ")}`);
-const ALL_TOOLS: [string, string, string, string, boolean][] = [
-  ["tmux", "🧱", "tmux", "Mantém as sessões vivas mesmo se o app fechar.", true],
-  ["claude", "✳️", "Claude Code", "O agente que o Coliseu organiza.", true],
-  ["node", "🟢", "Node.js", "Necessário para o modo chat.", true],
-  ["gh", "🐙", "GitHub CLI", "Painel de pull requests.", false],
-  ["xdotool", "🪟", "xdotool", "Clicar numa notificação traz o Coliseu para a frente.", false],
-];
+const ALL_TOOLS: [string, string, string, string, boolean][] = localized(() => [
+  ["tmux", "🧱", "tmux", t("Mantém as sessões vivas mesmo se o app fechar."), true],
+  ["claude", "✳️", "Claude Code", t("O agente que o Coliseu organiza."), true],
+  ["node", "🟢", "Node.js", t("Necessário para o modo chat."), true],
+  ["gh", "🐙", "GitHub CLI", t("Painel de pull requests."), false],
+  ["xdotool", "🪟", "xdotool", t("Clicar numa notificação traz o Coliseu para a frente."), false],
+]);
 // No macOS a janela vem para a frente sem xdotool.
 const TOOLS = ALL_TOOLS.filter(([k]) => !IS_MAC || k !== "xdotool");
 
@@ -94,29 +95,29 @@ function closeLive() {
  */
 function termLine(cmd: string, ok: () => boolean) {
   const box = h(`<div class="ob-term"><div class="ob-term-cmd"><span class="p">$</span><code></code>
-    <button class="ob-btn" type="button" data-copy>Copiar</button>
-    <button class="ob-btn primary" type="button" data-run>▶ Rodar</button></div></div>`).firstElementChild as HTMLElement;
+    <button class="ob-btn" type="button" data-copy>${t("Copiar")}</button>
+    <button class="ob-btn primary" type="button" data-run>${t("▶ Rodar")}</button></div></div>`).firstElementChild as HTMLElement;
   $("code", box).textContent = cmd;
   const copy = $<HTMLButtonElement>("[data-copy]", box);
-  copy.onclick = () => void api.clipboardWrite(cmd).then(() => (copy.textContent = "Copiado"));
+  copy.onclick = () => void api.clipboardWrite(cmd).then(() => (copy.textContent = t("Copiado")));
   const run = $<HTMLButtonElement>("[data-run]", box);
   run.onclick = async () => {
     closeLive();
     const g = host.groups()[0];
     if (!g) return;
     run.disabled = true;
-    run.textContent = "Rodando…";
-    let t;
+    run.textContent = t("Rodando…");
+    let term;
     try {
-      t = await api.termCreate(g.id, { cwd: "~", title: "configuração" });
+      term = await api.termCreate(g.id, { cwd: "~", title: t("configuração") });
     } catch (e) {
       run.disabled = false;
-      run.textContent = "▶ Rodar";
+      run.textContent = t("▶ Rodar");
       box.append(h(`<div class="ob-term-err">${esc(String(e))}</div>`));
       return;
     }
-    setupTerms.add(t.id);
-    const pane = new Pane(t.id, () => false, () => {});
+    setupTerms.add(term.id);
+    const pane = new Pane(term.id, () => false, () => {});
     const wrap = document.createElement("div");
     wrap.className = "ob-term-live";
     wrap.append(pane.el);
@@ -124,20 +125,20 @@ function termLine(cmd: string, ok: () => boolean) {
     pane.open();
     pane.focus();
     wrap.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    setTimeout(() => api.termInput(t.id, cmd + "\r"), 400);
+    setTimeout(() => api.termInput(term.id, cmd + "\r"), 400);
     let busy = false;
     const timer = window.setInterval(async () => {
       if (busy) return;
       busy = true;
       await refresh();
       busy = false;
-      if (ok() && live?.id === t.id) {
+      if (ok() && live?.id === term.id) {
         clearInterval(timer);
-        run.textContent = "✓ Feito";
-        setTimeout(() => live?.id === t.id && paint(), 1500);
+        run.textContent = t("✓ Feito");
+        setTimeout(() => live?.id === term.id && paint(), 1500);
       }
     }, 2500);
-    live = { id: t.id, pane, timer };
+    live = { id: term.id, pane, timer };
   };
   return box;
 }
@@ -179,9 +180,9 @@ const head = (emoji: string, title: string, lead: string, tag?: string) =>
 // ---------- passos ----------
 
 function welcome(el: HTMLElement) {
-  el.append(head("👋", "Bem-vindo à arena.",
-    "Em poucos passos o Coliseu fica pronto: conferimos o que falta neste PC, conectamos sua conta do Claude e criamos seu primeiro grupo. Leva uns três minutos."));
-  el.append(h(`<p class="ob-lead small">Os passos opcionais (GitHub, navegador e celular) podem ficar para depois. Tudo aqui também está em Configurações.</p>`));
+  el.append(head("👋", t("Bem-vindo à arena."),
+    t("Em poucos passos o Coliseu fica pronto: conferimos o que falta neste PC, conectamos sua conta do Claude e criamos seu primeiro grupo. Leva uns três minutos.")));
+  el.append(h(`<p class="ob-lead small">${t("Os passos opcionais (GitHub, navegador e celular) podem ficar para depois. Tudo aqui também está em Configurações.")}</p>`));
 }
 
 function tailscaleUp() {
@@ -192,19 +193,19 @@ function tailscaleUp() {
 
 function tools(el: HTMLElement) {
   const missingReq = TOOLS.filter(([k, , , , req]) => req && !has(k));
-  el.append(head("🧰", "Primeiro, as ferramentas.",
+  el.append(head("🧰", t("Primeiro, as ferramentas."),
     missingReq.length
-      ? "Conferimos o que o Coliseu usa neste PC. Falta algo essencial: rode o comando abaixo aqui mesmo."
-      : "Conferimos o que o Coliseu usa neste PC. O essencial já está aqui; os opcionais liberam recursos extras."));
+      ? t("Conferimos o que o Coliseu usa neste PC. Falta algo essencial: rode o comando abaixo aqui mesmo.")
+      : t("Conferimos o que o Coliseu usa neste PC. O essencial já está aqui; os opcionais liberam recursos extras.")));
   el.append(h(`<div class="ob-checks">${TOOLS.map(([k, ic, name, why, req]) => `<div class="ob-check"><span class="ic">${ic}</span><div><b>${name}</b><small>${why}</small></div>
-    <span class="ob-chip ${has(k) ? "ok" : "no"}">${has(k) ? "instalado" : req ? "falta" : "falta · opcional"}</span></div>`).join("")}</div>`));
+    <span class="ob-chip ${has(k) ? "ok" : "no"}">${has(k) ? t("instalado") : req ? t("falta") : t("falta · opcional")}</span></div>`).join("")}</div>`));
   const missing = Object.keys(PKG).filter((k) => !has(k));
   if (!has("claude")) el.append(termLine("curl -fsSL https://claude.ai/install.sh | bash", () => has("claude")));
   if (missing.length) {
     el.append(termLine(pkgInstall(missing.map((k) => PKG[k])), () => missing.every(has)));
     el.append(h(IS_MAC
-      ? `<p class="ob-hint">Usa o <a href="https://brew.sh" target="_blank">Homebrew</a>; instale-o antes se o comando não existir.</p>`
-      : `<p class="ob-hint">A senha do sudo é digitada aqui mesmo, como em qualquer terminal. Fora do Ubuntu/Debian, instale pelo gerenciador da sua distro.</p>`));
+      ? `<p class="ob-hint">${t("Usa o <a href=\"https://brew.sh\" target=\"_blank\">Homebrew</a>; instale-o antes se o comando não existir.")}</p>`
+      : `<p class="ob-hint">${t("A senha do sudo é digitada aqui mesmo, como em qualquer terminal. Fora do Ubuntu/Debian, instale pelo gerenciador da sua distro.")}</p>`));
   }
 }
 
@@ -212,15 +213,15 @@ async function account(el: HTMLElement) {
   const st = await api.accountsList().catch(() => ({ accounts: [] as Account[], active: null }));
   accounts = st.accounts;
   activeAcc = st.active ?? null;
-  el.append(head("🔑", "Conecte sua conta do Claude.",
+  el.append(head("🔑", t("Conecte sua conta do Claude."),
     accounts.length
-      ? "Encontramos sua conta neste PC. Dá para adicionar mais contas depois e trocar com um clique."
-      : "Entre com a conta da Anthropic que você usa no Claude Code. Dá para adicionar mais contas depois e trocar com um clique."));
+      ? t("Encontramos sua conta neste PC. Dá para adicionar mais contas depois e trocar com um clique.")
+      : t("Entre com a conta da Anthropic que você usa no Claude Code. Dá para adicionar mais contas depois e trocar com um clique.")));
   for (const a of accounts) {
     const on = a.id === activeAcc;
     const name = a.alias || a.label;
-    const card = h(`<div class="ob-card ${on ? "on" : ""}"><div class="ob-acct"><span class="ob-avatar"></span><div><b><span></span>${a.plan ? `<span class="ob-plan">${esc(a.plan)}</span>` : ""}</b><small>${on ? "conta ativa" : "também neste PC"}</small></div>
-      ${on ? `<span class="ob-chip ok">✓ ativa</span>` : `<button class="ob-btn" type="button">Usar esta</button>`}</div></div>`).firstElementChild as HTMLElement;
+    const card = h(`<div class="ob-card ${on ? "on" : ""}"><div class="ob-acct"><span class="ob-avatar"></span><div><b><span></span>${a.plan ? `<span class="ob-plan">${esc(a.plan)}</span>` : ""}</b><small>${on ? t("conta ativa") : t("também neste PC")}</small></div>
+      ${on ? `<span class="ob-chip ok">${t("✓ ativa")}</span>` : `<button class="ob-btn" type="button">${t("Usar esta")}</button>`}</div></div>`).firstElementChild as HTMLElement;
     $(".ob-avatar", card).textContent = name.slice(0, 1).toUpperCase();
     $("b span", card).textContent = name;
     card.querySelector("button")?.addEventListener("click", async () => {
@@ -232,7 +233,7 @@ async function account(el: HTMLElement) {
   const login = document.createElement("div");
   el.append(login);
   const idle = () => {
-    login.replaceChildren(h(`<div class="ob-row"><button class="ob-btn ${accounts.length ? "" : "primary"}" type="button">${accounts.length ? "Entrar com outra conta" : "Entrar na conta do Claude"}</button></div>`));
+    login.replaceChildren(h(`<div class="ob-row"><button class="ob-btn ${accounts.length ? "" : "primary"}" type="button">${accounts.length ? t("Entrar com outra conta") : t("Entrar na conta do Claude")}</button></div>`));
     $("button", login).onclick = start;
   };
   const start = async () => {
@@ -240,11 +241,11 @@ async function account(el: HTMLElement) {
     loginFlow = r.flowId;
     api.openUrl(r.url);
     login.replaceChildren(h(`<div class="ob-card"><div class="ob-subs">
-        <div class="ob-sub"><span class="n">1</span><div class="body"><b>No navegador, entre e clique em Autorizar.</b><button class="ob-link" type="button" data-again>Abrir de novo</button></div></div>
-        <div class="ob-sub"><span class="n">2</span><div class="body"><b>Cole aqui o código que a página mostrar:</b>
-          <input class="ob-input" placeholder="Cole o código" autocomplete="off" spellcheck="false" />
+        <div class="ob-sub"><span class="n">1</span><div class="body"><b>${t("No navegador, entre e clique em Autorizar.")}</b><button class="ob-link" type="button" data-again>${t("Abrir de novo")}</button></div></div>
+        <div class="ob-sub"><span class="n">2</span><div class="body"><b>${t("Cole aqui o código que a página mostrar:")}</b>
+          <input class="ob-input" placeholder="${t("Cole o código")}" autocomplete="off" spellcheck="false" />
           <div class="ob-err"></div>
-          <div class="ob-row"><button class="ob-btn primary" type="button" data-finish>Concluir</button><button class="ob-link" type="button" data-cancel>Cancelar</button></div></div></div>
+          <div class="ob-row"><button class="ob-btn primary" type="button" data-finish>${t("Concluir")}</button><button class="ob-link" type="button" data-cancel>${t("Cancelar")}</button></div></div></div>
       </div></div>`));
     $("[data-again]", login).onclick = () => api.openUrl(r.url);
     $("[data-cancel]", login).onclick = idle;
@@ -254,7 +255,7 @@ async function account(el: HTMLElement) {
       if (!code || !loginFlow) return input.focus();
       const b = $<HTMLButtonElement>("[data-finish]", login);
       b.disabled = true;
-      b.textContent = "Concluindo…";
+      b.textContent = t("Concluindo…");
       try {
         await api.accountLoginFinish(loginFlow, code);
         loginFlow = null;
@@ -262,7 +263,7 @@ async function account(el: HTMLElement) {
       } catch (e) {
         $(".ob-err", login).textContent = String(e);
         b.disabled = false;
-        b.textContent = "Concluir";
+        b.textContent = t("Concluir");
       }
     };
     $("[data-finish]", login).onclick = finish;
@@ -272,24 +273,24 @@ async function account(el: HTMLElement) {
     input.focus();
   };
   idle();
-  el.append(h(`<p class="ob-hint">O login é o oficial da Anthropic. As credenciais ficam só neste PC.</p>`));
+  el.append(h(`<p class="ob-hint">${t("O login é o oficial da Anthropic. As credenciais ficam só neste PC.")}</p>`));
 }
 
 function group(el: HTMLElement) {
-  el.append(head("🗂️", "Onde você trabalha?",
-    "Um grupo junta os terminais de um projeto ou empresa. Escolha uma pasta: os terminais novos do grupo abrem nela."));
+  el.append(head("🗂️", t("Onde você trabalha?"),
+    t("Um grupo junta os terminais de um projeto ou empresa. Escolha uma pasta: os terminais novos do grupo abrem nela.")));
   if (created.length) {
     el.append(h(`<div class="ob-groups">${created.map((g) => `<div class="ob-group"><i style="background:${esc(g.color)}"></i><b>${esc(g.name)}</b><code>${esc(g.cwd)}</code></div>`).join("")}</div>`));
-    el.append(h(`<p class="ob-hint">Quer outro? Preencha de novo abaixo. Depois, Alt+1, Alt+2… troca de grupo.</p>`));
+    el.append(h(`<p class="ob-hint">${t("Quer outro? Preencha de novo abaixo. Depois, Alt+1, Alt+2… troca de grupo.")}</p>`));
   }
   const free = projects.filter((p) => !created.some((g) => g.cwd === p));
   const form = h(`<div class="ob-card">
-      ${free.length ? `<div class="ob-field"><label>Projetos com git neste PC (toque para usar)</label><div class="ob-sugg">${free.map((f) => `<button type="button" class="${f === draft.path ? "on" : ""}" data-f="${esc(f)}">${esc(f.split("/").pop()!)}</button>`).join("")}</div></div>` : ""}
-      <div class="ob-field"><label for="ob-path">Pasta</label><div class="ob-folder"><input class="ob-input mono" id="ob-path" autocomplete="off" spellcheck="false"><button class="ob-btn" type="button" data-pick>📁 Escolher pasta…</button></div></div>
-      <div class="ob-field"><label for="ob-name">Nome do grupo</label><input class="ob-input" id="ob-name" autocomplete="off" placeholder="ex.: Empresa, Pessoal, Cliente X"></div>
-      <div class="ob-field"><label>Cor</label><div class="ob-swatches">${COLORS.map((c) => `<button type="button" aria-label="Cor ${c}" data-c="${c}" style="background:${c}" class="${c === draft.color ? "on" : ""}"></button>`).join("")}</div></div>
+      ${free.length ? `<div class="ob-field"><label>${t("Projetos com git neste PC (toque para usar)")}</label><div class="ob-sugg">${free.map((f) => `<button type="button" class="${f === draft.path ? "on" : ""}" data-f="${esc(f)}">${esc(f.split("/").pop()!)}</button>`).join("")}</div></div>` : ""}
+      <div class="ob-field"><label for="ob-path">${t("Pasta")}</label><div class="ob-folder"><input class="ob-input mono" id="ob-path" autocomplete="off" spellcheck="false"><button class="ob-btn" type="button" data-pick>📁 ${t("Escolher pasta…")}</button></div></div>
+      <div class="ob-field"><label for="ob-name">${t("Nome do grupo")}</label><input class="ob-input" id="ob-name" autocomplete="off" placeholder="${t("ex.: Empresa, Pessoal, Cliente X")}"></div>
+      <div class="ob-field"><label>${t("Cor")}</label><div class="ob-swatches">${COLORS.map((c) => `<button type="button" aria-label="${t("Cor {color}", { color: c })}" data-c="${c}" style="background:${c}" class="${c === draft.color ? "on" : ""}"></button>`).join("")}</div></div>
       <div class="ob-err"></div>
-      <div class="ob-row"><button class="ob-btn primary" type="button" data-add>Criar grupo</button></div>
+      <div class="ob-row"><button class="ob-btn primary" type="button" data-add>${t("Criar grupo")}</button></div>
     </div>`).firstElementChild as HTMLElement;
   const path = $<HTMLInputElement>("#ob-path", form);
   const name = $<HTMLInputElement>("#ob-name", form);
@@ -342,19 +343,19 @@ function group(el: HTMLElement) {
 }
 
 function github(el: HTMLElement) {
-  el.append(head("🐙", "Acompanhe suas PRs.",
-    "Conecte o GitHub e o Coliseu mostra suas pull requests abertas, com o que está esperando você em destaque.", "opcional"));
+  el.append(head("🐙", t("Acompanhe suas PRs."),
+    t("Conecte o GitHub e o Coliseu mostra suas pull requests abertas, com o que está esperando você em destaque."), t("opcional")));
   if (!has("gh")) {
     el.append(termLine(pkgInstall(["gh"]), () => has("gh")));
-    el.append(h(`<p class="ob-hint">Primeiro o GitHub CLI. Depois de instalar, o login aparece aqui.</p>`));
+    el.append(h(`<p class="ob-hint">${t("Primeiro o GitHub CLI. Depois de instalar, o login aparece aqui.")}</p>`));
   } else if (!check.ghUser) {
     el.append(termLine("gh auth login --web --git-protocol https", () => !!check.ghUser));
-    el.append(h(`<p class="ob-hint">Aperte Enter no terminal para abrir o navegador e cole o código. Nenhuma senha passa pelo Coliseu.</p>`));
+    el.append(h(`<p class="ob-hint">${t("Aperte Enter no terminal para abrir o navegador e cole o código. Nenhuma senha passa pelo Coliseu.")}</p>`));
   } else {
-    const box = h(`<div class="ob-checks"><div class="ob-check"><span class="ic">✅</span><div><b></b><small>pela conta do GitHub CLI</small></div><span class="ob-chip ok">ok</span></div></div>`);
-    $("b", box).textContent = `Conectado como @${check.ghUser}`;
+    const box = h(`<div class="ob-checks"><div class="ob-check"><span class="ic">✅</span><div><b></b><small>${t("pela conta do GitHub CLI")}</small></div><span class="ob-chip ok">ok</span></div></div>`);
+    $("b", box).textContent = t("Conectado como @{login}", { login: String(check.ghUser) });
     el.append(box);
-    el.append(toggles(toggleRow("Mostrar pull requests", "Painel com Ctrl+Shift+P e contador na lateral.", settings.prs.enabled, (v) => {
+    el.append(toggles(toggleRow(t("Mostrar pull requests"), t("Painel com Ctrl+Shift+P e contador na lateral."), settings.prs.enabled, (v) => {
       settings.prs.enabled = v;
       saveSettings();
     })));
@@ -367,10 +368,10 @@ let nav: NavegadorCheck | null = null;
 
 async function navegador(el: HTMLElement) {
   nav = await api.navegadorCheck().catch(() => null);
-  el.append(head("🌐", "O Claude no seu navegador.",
-    "Ele abre o seu Chrome (o de sempre, logado), testa fluxos, preenche formulários e investiga o console e a rede quando algo quebra.", "opcional"));
+  el.append(head("🌐", t("O Claude no seu navegador."),
+    t("Ele abre o seu Chrome (o de sempre, logado), testa fluxos, preenche formulários e investiga o console e a rede quando algo quebra."), t("opcional")));
   if (!nav) {
-    el.append(h(`<p class="ob-hint">Não deu para verificar o Chrome agora. Dá para fazer depois em Configurações → Navegador.</p>`));
+    el.append(h(`<p class="ob-hint">${t("Não deu para verificar o Chrome agora. Dá para fazer depois em Configurações → Navegador.")}</p>`));
     return;
   }
   const c = nav;
@@ -390,34 +391,34 @@ async function navegador(el: HTMLElement) {
   type Etapa = { done: boolean; title: string; doneTitle: string; body: () => Node };
   const etapas: Etapa[] = [
     {
-      done: c.versaoOk, title: c.chrome ? "Atualize o Chrome" : "Instale o Chrome",
-      doneTitle: `Chrome ${c.versao?.match(/\d+/)?.[0] ?? ""} pronto`,
+      done: c.versaoOk, title: c.chrome ? t("Atualize o Chrome") : t("Instale o Chrome"),
+      doneTitle: t("Chrome {version} pronto", { version: c.versao?.match(/\d+/)?.[0] ?? "" }),
       body: () => c.chrome
-        ? frag(p(`O seu é o <b>${esc(c.versao ?? "")}</b>. Para o Claude usar o Chrome já aberto, precisa do 144 ou mais novo.`),
+        ? frag(p(t("O seu é o <b>{version}</b>. Para o Claude usar o Chrome já aberto, precisa do 144 ou mais novo.", { version: esc(c.versao ?? "") })),
           termLine("sudo apt update && sudo apt install -y --only-upgrade google-chrome-stable", () => !!nav?.versaoOk),
-          h(`<p class="ob-hint">Depois feche e abra o Chrome.</p>`))
-        : frag(p("Baixe o Chrome e instale. Depois volte aqui."), botao("Baixar o Chrome ↗", () => api.openUrl("https://www.google.com/chrome/"))),
+          h(`<p class="ob-hint">${t("Depois feche e abra o Chrome.")}</p>`))
+        : frag(p(t("Baixe o Chrome e instale. Depois volte aqui.")), botao(t("Baixar o Chrome ↗"), () => api.openUrl("https://www.google.com/chrome/"))),
     },
     {
-      done: c.depuracao, title: "Ligue a depuração remota", doneTitle: "Depuração remota ligada",
+      done: c.depuracao, title: t("Ligue a depuração remota"), doneTitle: t("Depuração remota ligada"),
       body: () => c.aberto
         ? frag(
-          p("Na página que abrir no Chrome, ligue <b>Allow remote debugging</b>. É o que deixa o Claude usar o seu Chrome aberto. A cada conexão, o Chrome pede a sua permissão."),
-          botao("Abrir no Chrome", () => void api.navegadorAbrirDepuracao().catch(() => {})),
-          h(`<p class="ob-wait">⏳ Esperando a depuração ligar…</p>`))
-        : frag(p("Abra o Chrome. Esta tela confere sozinha quando ele estiver aberto."), h(`<p class="ob-wait">⏳ Esperando o Chrome abrir…</p>`)),
+          p(t("Na página que abrir no Chrome, ligue <b>Allow remote debugging</b>. É o que deixa o Claude usar o seu Chrome aberto. A cada conexão, o Chrome pede a sua permissão.")),
+          botao(t("Abrir no Chrome"), () => void api.navegadorAbrirDepuracao().catch(() => {})),
+          h(`<p class="ob-wait">⏳ ${t("Esperando a depuração ligar…")}</p>`))
+        : frag(p(t("Abra o Chrome. Esta tela confere sozinha quando ele estiver aberto.")), h(`<p class="ob-wait">⏳ ${t("Esperando o Chrome abrir…")}</p>`)),
     },
     {
-      done: c.mcp && c.mcpAuto, title: "Ligue no Claude Code", doneTitle: "Ligado no Claude Code (todas as contas)",
+      done: c.mcp && c.mcpAuto, title: t("Ligue no Claude Code"), doneTitle: t("Ligado no Claude Code (todas as contas)"),
       body: () => {
-        if (!c.node) return p("Falta o Node.js (passo das ferramentas). Sem ele o Claude não roda o DevTools.");
-        if (c.mcp) return p(`Já existe, mas sem <code>--autoConnect</code> (abre um Chrome separado). Para usar o seu, rode: <code>${esc(c.comando)}</code>`);
+        if (!c.node) return p(t("Falta o Node.js (passo das ferramentas). Sem ele o Claude não roda o DevTools."));
+        if (c.mcp) return p(t("Já existe, mas sem <code>--autoConnect</code> (abre um Chrome separado). Para usar o seu, rode: <code>{command}</code>", { command: esc(c.comando) }));
         const erro = h(`<p class="ob-err"></p>`).firstElementChild as HTMLElement;
-        const linha = h(`<div class="ob-row"><button class="ob-btn primary" type="button">Ligar</button></div>`).firstElementChild as HTMLElement;
+        const linha = h(`<div class="ob-row"><button class="ob-btn primary" type="button">${t("Ligar")}</button></div>`).firstElementChild as HTMLElement;
         const btn = $("button", linha) as HTMLButtonElement;
         btn.onclick = async () => {
           btn.disabled = true;
-          btn.textContent = "Ligando…";
+          btn.textContent = t("Ligando…");
           erro.textContent = "";
           try {
             await api.navegadorMcpAdd();
@@ -425,11 +426,11 @@ async function navegador(el: HTMLElement) {
             await paint();
           } catch (e) {
             btn.disabled = false;
-            btn.textContent = "Ligar";
+            btn.textContent = t("Ligar");
             erro.textContent = String(e);
           }
         };
-        return frag(p("Adiciona o Chrome DevTools ao Claude Code. Vale para todas as suas contas; as sessões novas já enxergam."), linha, erro);
+        return frag(p(t("Adiciona o Chrome DevTools ao Claude Code. Vale para todas as suas contas; as sessões novas já enxergam.")), linha, erro);
       },
     },
   ];
@@ -450,9 +451,9 @@ async function navegador(el: HTMLElement) {
   });
   const faltam = etapas.filter((x, i) => !x.done && i > cur).length;
   if (cur < 0) {
-    list.append(h(`<p class="ob-say big">🎉 Pronto! Peça ao Claude: <i>"abra o meu sistema e veja os erros do console"</i>.</p>`));
-    list.append(h(`<p class="ob-hint flat">A extensão Claude in Chrome é opcional: ela só conecta na conta do Claude em que estiver logada. Detalhes em Configurações → Navegador.</p>`));
-  } else if (faltam) list.append(h(`<p class="ob-hint flat">+ ${faltam} passo${faltam > 1 ? "s" : ""} depois deste</p>`));
+    list.append(h(`<p class="ob-say big">🎉 ${t("Pronto! Peça ao Claude: <i>\"abra o meu sistema e veja os erros do console\"</i>.")}</p>`));
+    list.append(h(`<p class="ob-hint flat">${t("A extensão Claude in Chrome é opcional: ela só conecta na conta do Claude em que estiver logada. Detalhes em Configurações → Navegador.")}</p>`));
+  } else if (faltam) list.append(h(`<p class="ob-hint flat">${faltam > 1 ? t("+ {n} passos depois deste", { n: faltam }) : t("+ {n} passo depois deste", { n: faltam })}</p>`));
   el.append(list);
   // O que muda fora do app (Chrome, depuração) aparece sozinho.
   if (cur >= 0) {
@@ -484,7 +485,7 @@ function qrNode(text: string, caption: string) {
 }
 
 function platPicker(onPick: () => void) {
-  const b = h(`<div class="ob-row"><span class="ob-q">Qual é o seu celular?</span><button class="ob-btn" type="button" data-p="android">🤖 Android</button><button class="ob-btn" type="button" data-p="ios">📱 iPhone</button></div>`)
+  const b = h(`<div class="ob-row"><span class="ob-q">${t("Qual é o seu celular?")}</span><button class="ob-btn" type="button" data-p="android">🤖 Android</button><button class="ob-btn" type="button" data-p="ios">📱 iPhone</button></div>`)
     .firstElementChild as HTMLElement;
   b.querySelectorAll<HTMLElement>("[data-p]").forEach((x) => (x.onclick = () => {
     plat = x.dataset.p as "android" | "ios";
@@ -500,8 +501,8 @@ async function phone(el: HTMLElement) {
   const ts = has("tailscale") && check.tsRunning;
   const phones = check.tsPhones;
   if (!plat && phones.length) plat = phones.some(([, , os]) => os === "iOS") ? "ios" : "android";
-  el.append(head("📱", "Leve a arena no bolso.",
-    "Responda os agentes pelo celular e receba os avisos lá. Funciona pela sua rede privada do Tailscale: nada fica aberto na internet.", "opcional"));
+  el.append(head("📱", t("Leve a arena no bolso."),
+    t("Responda os agentes pelo celular e receba os avisos lá. Funciona pela sua rede privada do Tailscale: nada fica aberto na internet."), t("opcional")));
 
   type Stage = { side: "pc" | "cel"; done: boolean; title: string; doneTitle?: string; body: () => Node; poll?: boolean };
   const p = (html: string) => h(`<p class="ob-say">${html}</p>`);
@@ -512,72 +513,72 @@ async function phone(el: HTMLElement) {
   };
   const stages: Stage[] = [
     {
-      side: "pc", done: ts, title: "Conecte este PC ao Tailscale", doneTitle: "PC na sua rede Tailscale",
+      side: "pc", done: ts, title: t("Conecte este PC ao Tailscale"), doneTitle: t("PC na sua rede Tailscale"),
       body: () => frag(
-        p("O Tailscale liga seus aparelhos numa rede só sua. Rode abaixo e entre na sua conta quando o navegador abrir (é grátis)."),
+        p(t("O Tailscale liga seus aparelhos numa rede só sua. Rode abaixo e entre na sua conta quando o navegador abrir (é grátis).")),
         termLine(tailscaleUp(), () => has("tailscale") && check.tsRunning),
       ),
     },
     {
-      side: "pc", done: check.tsHttps, title: "Ligue o HTTPS da sua rede", doneTitle: "HTTPS ligado", poll: true,
+      side: "pc", done: check.tsHttps, title: t("Ligue o HTTPS da sua rede"), doneTitle: t("HTTPS ligado"), poll: true,
       body: () => {
-        const b = h(`<div class="ob-row"><button class="ob-btn primary" type="button">Abrir o painel do Tailscale ↗</button></div>`);
+        const b = h(`<div class="ob-row"><button class="ob-btn primary" type="button">${t("Abrir o painel do Tailscale ↗")}</button></div>`);
         ($("button", b) as HTMLElement).onclick = () => api.openUrl("https://login.tailscale.com/admin/dns");
-        return frag(p("No painel, em <b>DNS</b>, ative <b>MagicDNS</b> e <b>HTTPS Certificates</b>. Sem HTTPS o celular não instala o app nem recebe avisos."), b,
-          h(`<p class="ob-wait">⏳ Esperando o HTTPS ligar…</p>`));
+        return frag(p(t("No painel, em <b>DNS</b>, ative <b>MagicDNS</b> e <b>HTTPS Certificates</b>. Sem HTTPS o celular não instala o app nem recebe avisos.")), b,
+          h(`<p class="ob-wait">⏳ ${t("Esperando o HTTPS ligar…")}</p>`));
       },
     },
     {
-      side: "pc", done: check.tsOperator, title: "Autorize o Coliseu a pedir o certificado", doneTitle: "Certificado autorizado",
-      body: () => frag(p("Uma vez só. O sudo pede a sua senha aqui mesmo."), termLine("sudo tailscale set --operator=$USER", () => check.tsOperator)),
+      side: "pc", done: check.tsOperator, title: t("Autorize o Coliseu a pedir o certificado"), doneTitle: t("Certificado autorizado"),
+      body: () => frag(p(t("Uma vez só. O sudo pede a sua senha aqui mesmo.")), termLine("sudo tailscale set --operator=$USER", () => check.tsOperator)),
     },
     {
-      side: "pc", done: remoteOn && !!phoneUrl, title: "Ligue o acesso pelo celular", doneTitle: "Acesso pelo celular ligado",
+      side: "pc", done: remoteOn && !!phoneUrl, title: t("Ligue o acesso pelo celular"), doneTitle: t("Acesso pelo celular ligado"),
       body: () => {
-        const b = h(`<div class="ob-row"><button class="ob-btn primary" type="button">Ligar o acesso</button></div>`);
+        const b = h(`<div class="ob-row"><button class="ob-btn primary" type="button">${t("Ligar o acesso")}</button></div>`);
         ($("button", b) as HTMLElement).onclick = async () => {
           await api.remoteSet(true).catch(() => {});
           paint();
         };
-        return frag(p("O Coliseu passa a atender só na sua rede do Tailscale, com uma senha embutida no link."), b);
+        return frag(p(t("O Coliseu passa a atender só na sua rede do Tailscale, com uma senha embutida no link.")), b);
       },
     },
     {
-      side: "cel", done: phones.length > 0, title: "Instale o Tailscale no celular", poll: true,
-      doneTitle: phones.length ? `Celular na rede: ${phones.map(([n]) => n).join(", ")}` : "",
+      side: "cel", done: phones.length > 0, title: t("Instale o Tailscale no celular"), poll: true,
+      doneTitle: phones.length ? t("Celular na rede: {names}", { names: phones.map(([n]) => n).join(", ") }) : "",
       body: () => {
         if (!plat) return platPicker(() => paint());
         return frag(
-          qrNode(STORE[plat], `Aponte a câmera do celular para baixar o Tailscale${plat === "ios" ? " na App Store" : " na Play Store"}. Depois entre com a mesma conta que você usou no PC.`),
-          h(`<p class="ob-wait">⏳ Esperando o celular aparecer na sua rede…</p>`),
+          qrNode(STORE[plat], plat === "ios" ? t("Aponte a câmera do celular para baixar o Tailscale na App Store. Depois entre com a mesma conta que você usou no PC.") : t("Aponte a câmera do celular para baixar o Tailscale na Play Store. Depois entre com a mesma conta que você usou no PC.")),
+          h(`<p class="ob-wait">⏳ ${t("Esperando o celular aparecer na sua rede…")}</p>`),
         );
       },
     },
     {
-      side: "cel", done: phoneOpened, title: "Abra o Coliseu no celular", doneTitle: "Coliseu aberto no celular",
+      side: "cel", done: phoneOpened, title: t("Abra o Coliseu no celular"), doneTitle: t("Coliseu aberto no celular"),
       body: () => {
-        const b = h(`<div class="ob-row"><button class="ob-btn primary" type="button">Abriu no celular</button></div>`);
+        const b = h(`<div class="ob-row"><button class="ob-btn primary" type="button">${t("Abriu no celular")}</button></div>`);
         ($("button", b) as HTMLElement).onclick = () => {
           phoneOpened = true;
           paint();
         };
-        return frag(qrNode(phoneUrl, "Com o Tailscale ligado no celular, aponte a câmera para o código. O Coliseu abre no navegador."), b);
+        return frag(qrNode(phoneUrl, t("Com o Tailscale ligado no celular, aponte a câmera para o código. O Coliseu abre no navegador.")), b);
       },
     },
     {
-      side: "cel", done: phoneApp, title: "Coloque na tela inicial", doneTitle: "Virou app no celular",
+      side: "cel", done: phoneApp, title: t("Coloque na tela inicial"), doneTitle: t("Virou app no celular"),
       body: () => {
         if (!plat) return platPicker(() => paint());
-        const b = h(`<div class="ob-row"><button class="ob-btn primary" type="button">Feito</button></div>`);
+        const b = h(`<div class="ob-row"><button class="ob-btn primary" type="button">${t("Feito")}</button></div>`);
         ($("button", b) as HTMLElement).onclick = () => {
           phoneApp = true;
           paint();
         };
         return frag(
           p(plat === "ios"
-            ? "No Safari, toque em <b>Compartilhar</b> → <b>Adicionar à Tela de Início</b>."
-            : "No Chrome, toque no menu <b>⋮</b> → <b>Adicionar à tela inicial</b>."),
-          p("Abra pelo ícone novo e toque em <b>Receber notificações</b>. Pronto: os avisos chegam no celular."),
+            ? t("No Safari, toque em <b>Compartilhar</b> → <b>Adicionar à Tela de Início</b>.")
+            : t("No Chrome, toque no menu <b>⋮</b> → <b>Adicionar à tela inicial</b>.")),
+          p(t("Abra pelo ícone novo e toque em <b>Receber notificações</b>. Pronto: os avisos chegam no celular.")),
           b,
         );
       },
@@ -589,7 +590,7 @@ async function phone(el: HTMLElement) {
     const all = stages.filter((x) => x.side === side);
     const n = all.filter((x) => x.done).length;
     const now = cur >= 0 && stages[cur].side === side;
-    return `<div class="ob-side ${n === all.length ? "done" : now ? "now" : ""}"><span>${side === "pc" ? "💻 Neste PC" : "📱 No celular"}</span><small>${n === all.length ? "✓ pronto" : `${n} de ${all.length}`}</small></div>`;
+    return `<div class="ob-side ${n === all.length ? "done" : now ? "now" : ""}"><span>${side === "pc" ? `💻 ${t("Neste PC")}` : `📱 ${t("No celular")}`}</span><small>${n === all.length ? t("✓ pronto") : t("{n} de {total}", { n, total: all.length })}</small></div>`;
   };
   el.append(h(`<div class="ob-sides">${sides("pc")}${sides("cel")}</div>`));
 
@@ -608,8 +609,8 @@ async function phone(el: HTMLElement) {
     }
   });
   const left = stages.filter((x, i) => !x.done && i > cur).length;
-  if (cur < 0) list.append(h(`<p class="ob-say big">🎉 Pronto! O celular já acompanha a arena.</p>`));
-  else if (left) list.append(h(`<p class="ob-hint flat">+ ${left} passo${left > 1 ? "s" : ""} depois deste</p>`));
+  if (cur < 0) list.append(h(`<p class="ob-say big">🎉 ${t("Pronto! O celular já acompanha a arena.")}</p>`));
+  else if (left) list.append(h(`<p class="ob-hint flat">${left > 1 ? t("+ {n} passos depois deste", { n: left }) : t("+ {n} passo depois deste", { n: left })}</p>`));
   el.append(list);
 
   // Passos que dependem de algo fora do app (painel, celular): confere sozinho.
@@ -628,25 +629,25 @@ function notify(el: HTMLElement) {
     n[k] = v;
     saveSettings();
   };
-  el.append(head("🔔", "Avisos que importam.", "O Coliseu avisa quando um agente precisa de você e quando o trabalho termina. Escolha como."));
+  el.append(head("🔔", t("Avisos que importam."), t("O Coliseu avisa quando um agente precisa de você e quando o trabalho termina. Escolha como.")));
   el.append(toggles(
-    toggleRow("Aguardando você", "Na hora, quando um agente pede permissão ou faz uma pergunta.", n.waiting, set("waiting")),
-    toggleRow("Concluiu", "Quando a sessão principal termina (não a cada subagente).", n.done, set("done")),
-    toggleRow("Som", "Um toque curto junto com o aviso.", n.sound, set("sound")),
-    toggleRow("Só com o Coliseu em segundo plano", "Se você está olhando o app, ele não interrompe.", n.onlyUnfocused, set("onlyUnfocused")),
+    toggleRow(t("Aguardando você"), t("Na hora, quando um agente pede permissão ou faz uma pergunta."), n.waiting, set("waiting")),
+    toggleRow(t("Concluiu"), t("Quando a sessão principal termina (não a cada subagente)."), n.done, set("done")),
+    toggleRow(t("Som"), t("Um toque curto junto com o aviso."), n.sound, set("sound")),
+    toggleRow(t("Só com o Coliseu em segundo plano"), t("Se você está olhando o app, ele não interrompe."), n.onlyUnfocused, set("onlyUnfocused")),
   ));
-  const t = h(`<div class="ob-row"><button class="ob-btn" type="button">Testar um aviso</button></div>`);
-  ($("button", t) as HTMLElement).onclick = () => api.notify("Aguardando você — teste", "É assim que os avisos do Coliseu chegam.", undefined, n.sound);
-  el.append(t);
+  const test = h(`<div class="ob-row"><button class="ob-btn" type="button">${t("Testar um aviso")}</button></div>`);
+  ($("button", test) as HTMLElement).onclick = () => api.notify(t("Aguardando você — teste"), t("É assim que os avisos do Coliseu chegam."), undefined, n.sound);
+  el.append(test);
   const voice = h(`<div class="ob-card">
-      <div class="ob-acct"><span class="ob-big">🎙️</span><div><b>Fale em vez de digitar</b><small>Opcional · no PC</small></div></div>
+      <div class="ob-acct"><span class="ob-big">🎙️</span><div><b>${t("Fale em vez de digitar")}</b><small>${t("Opcional · no PC")}</small></div></div>
       <div class="ob-summary">
-        <div><span>1.</span><span>No terminal do Claude, toque no 🎤 ou aperte <b>Alt+K</b> e fale.</span></div>
-        <div><span>2.</span><span>Toque de novo para parar. O texto é enviado ao Claude.</span></div>
+        <div><span>1.</span><span>${t("No terminal do Claude, toque no 🎤 ou aperte <b>Alt+K</b> e fale.")}</span></div>
+        <div><span>2.</span><span>${t("Toque de novo para parar. O texto é enviado ao Claude.")}</span></div>
       </div>
-      <p class="ob-hint flat">Usa o microfone do PC e o modo de voz do próprio Claude Code. No celular não precisa ligar nada: o 🎤 do chat já funciona.</p>
+      <p class="ob-hint flat">${t("Usa o microfone do PC e o modo de voz do próprio Claude Code. No celular não precisa ligar nada: o 🎤 do chat já funciona.")}</p>
     </div>`).firstElementChild as HTMLElement;
-  voice.append(toggles(toggleRow("Ligar o ditado no PC", "Ativa o modo de voz no seu Claude Code.", check.voice, (v) => {
+  voice.append(toggles(toggleRow(t("Ligar o ditado no PC"), t("Ativa o modo de voz no seu Claude Code."), check.voice, (v) => {
     check.voice = v;
     void api.voiceSet(v);
   })));
@@ -656,26 +657,26 @@ function notify(el: HTMLElement) {
 async function done(el: HTMLElement) {
   const accs = await api.accountsList().catch(() => ({ accounts: [] as Account[] }));
   const st = await api.remoteStatus().catch(() => null);
-  const ok = (b: boolean, t: string, later: string) => `<div class="${b ? "" : "later"}"><span>${b ? "✅" : "⏭️"}</span><span>${esc(b ? t : later)}</span></div>`;
+  const ok = (b: boolean, label: string, later: string) => `<div class="${b ? "" : "later"}"><span>${b ? "✅" : "⏭️"}</span><span>${esc(b ? label : later)}</span></div>`;
   const n = created.length;
-  el.append(head("🏛️", "A arena é sua.", "Tudo pronto. Abra o primeiro terminal e chame o Claude; o Coliseu avisa quem precisa de você."));
+  el.append(head("🏛️", t("A arena é sua."), t("Tudo pronto. Abra o primeiro terminal e chame o Claude; o Coliseu avisa quem precisa de você.")));
   el.append(h(`<div class="ob-summary">
-      ${ok(["tmux", "claude"].every(has), "Ferramentas conferidas", "Ferramentas: falta instalar algo (passo 1)")}
-      ${ok(accs.accounts.length > 0, "Conta do Claude conectada", "Conta do Claude: depois, no rodapé da lateral")}
-      ${ok(n > 0, `${n} grupo${n > 1 ? "s" : ""} criado${n > 1 ? "s" : ""}`, 'Grupo: fica o padrão "Projetos" na sua pasta pessoal')}
-      ${ok(!!check.ghUser, "GitHub conectado", "GitHub: depois, em Configurações → Pull requests")}
-      ${ok(!!nav && nav.versaoOk && nav.depuracao && nav.mcp && nav.mcpAuto, "Claude no navegador", "Navegador: depois, em Configurações → Navegador")}
-      ${ok(!!st?.enabled, "Celular ligado", "Celular: depois, em Configurações → Acesso remoto")}
+      ${ok(["tmux", "claude"].every(has), t("Ferramentas conferidas"), t("Ferramentas: falta instalar algo (passo 1)"))}
+      ${ok(accs.accounts.length > 0, t("Conta do Claude conectada"), t("Conta do Claude: depois, no rodapé da lateral"))}
+      ${ok(n > 0, n > 1 ? t("{n} grupos criados", { n }) : t("{n} grupo criado", { n }), t('Grupo: fica o padrão "Projetos" na sua pasta pessoal'))}
+      ${ok(!!check.ghUser, t("GitHub conectado"), t("GitHub: depois, em Configurações → Pull requests"))}
+      ${ok(!!nav && nav.versaoOk && nav.depuracao && nav.mcp && nav.mcpAuto, t("Claude no navegador"), t("Navegador: depois, em Configurações → Navegador"))}
+      ${ok(!!st?.enabled, t("Celular ligado"), t("Celular: depois, em Configurações → Acesso remoto"))}
     </div>
     <div class="ob-keys">
-      <div class="ob-key"><kbd>Ctrl+Shift+T</kbd><small>Novo terminal</small></div>
-      <div class="ob-key"><kbd>Alt+1 … 9</kbd><small>Trocar de grupo</small></div>
-      <div class="ob-key"><kbd>Ctrl+Shift+D</kbd><small>Dividir a tela</small></div>
+      <div class="ob-key"><kbd>Ctrl+Shift+T</kbd><small>${t("Novo terminal")}</small></div>
+      <div class="ob-key"><kbd>Alt+1 … 9</kbd><small>${t("Trocar de grupo")}</small></div>
+      <div class="ob-key"><kbd>Ctrl+Shift+D</kbd><small>${t("Dividir a tela")}</small></div>
     </div>`));
 }
 
-const steps: Step[] = [
-  { id: "inicio", render: welcome, next: "Começar" },
+const steps: Step[] = localized(() => [
+  { id: "inicio", render: welcome, next: t("Começar") },
   { id: "ferramentas", render: tools },
   { id: "conta", render: account },
   { id: "grupo", render: group },
@@ -683,8 +684,8 @@ const steps: Step[] = [
   { id: "navegador", render: navegador, optional: true },
   { id: "celular", render: phone, optional: true },
   { id: "avisos", render: notify },
-  { id: "pronto", render: done, next: "Abrir o primeiro terminal" },
-];
+  { id: "pronto", render: done, next: t("Abrir o primeiro terminal") },
+]);
 
 let painting = 0;
 /** Verificação periódica do passo atual (parada a cada troca de tela). */
@@ -696,10 +697,10 @@ async function paint() {
   const me = ++painting;
   const st = steps[at];
   $("#ob-bar", root).innerHTML = steps.map((_, i) => `<span class="${i < at ? "done" : i === at ? "now" : ""}"></span>`).join("");
-  $("#ob-count", root).textContent = at === 0 ? "" : `${at} de ${steps.length - 1}`;
+  $("#ob-count", root).textContent = at === 0 ? "" : t("{n} de {total}", { n: at, total: steps.length - 1 });
   $<HTMLElement>("#ob-back", root).hidden = at === 0;
   $<HTMLElement>("#ob-skip", root).hidden = !st.optional;
-  $("#ob-next", root).textContent = st.next ?? "Continuar";
+  $("#ob-next", root).textContent = st.next ?? t("Continuar");
   const el = document.createElement("section");
   el.className = "ob-step";
   if (at > 0) await ready;
@@ -737,14 +738,14 @@ export async function openOnboarding(h0: OnboardingHost) {
       <span class="ob-brand"><i aria-hidden="true"></i>coliseu</span>
       <div class="ob-bar" id="ob-bar" aria-hidden="true"></div>
       <span class="ob-count" id="ob-count"></span>
-      <button class="ob-link" type="button" id="ob-close" title="Fechar e configurar depois">Configurar depois ✕</button>
+      <button class="ob-link" type="button" id="ob-close" title="${t("Fechar e configurar depois")}">${t("Configurar depois")} ✕</button>
     </div></header>
     <main><div class="ob-wrap" id="ob-stage" aria-live="polite"></div></main>
     <footer class="ob-foot"><div class="ob-wrap">
-      <button class="ob-btn ghost" id="ob-back" type="button">Voltar</button>
+      <button class="ob-btn ghost" id="ob-back" type="button">${t("Voltar")}</button>
       <span class="spacer"></span>
-      <button class="ob-link" id="ob-skip" type="button">Pular este passo</button>
-      <button class="ob-btn primary" id="ob-next" type="button">Continuar</button>
+      <button class="ob-link" id="ob-skip" type="button">${t("Pular este passo")}</button>
+      <button class="ob-btn primary" id="ob-next" type="button">${t("Continuar")}</button>
     </div></footer>`;
   // Atalhos do app (Ctrl+Shift+T…) não valem aqui; a digitação segue normal.
   root.addEventListener("keydown", (e) => e.stopPropagation());

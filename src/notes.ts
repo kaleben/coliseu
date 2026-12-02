@@ -1,4 +1,5 @@
 import { bindPanelResize } from "./files";
+import { locale, localized, onLangChange, t } from "./i18n";
 import { icon } from "./icons";
 import { esc } from "./labels";
 import { api, type Group } from "./transport";
@@ -77,12 +78,12 @@ function readClosed(): string[] {
   }
 }
 
-const COMMANDS: { type: Kind; label: string; hint: string; keys: string[]; ic: Parameters<typeof icon>[0] }[] = [
-  { type: "text", label: "Texto", hint: "Escrever normalmente", keys: ["texto", "text", "p"], ic: "file" },
-  { type: "todo", label: "Tarefa", hint: "Caixinha para ticar", keys: ["todo", "tarefa", "check", "task"], ic: "todo" },
-  { type: "heading", label: "Título", hint: "Seção em destaque", keys: ["titulo", "título", "h1", "heading"], ic: "caseSensitive" },
-  { type: "bullet", label: "Lista", hint: "Item com marcador", keys: ["lista", "bullet", "ul", "item"], ic: "menu" },
-];
+const COMMANDS: { type: Kind; label: string; hint: string; keys: string[]; ic: Parameters<typeof icon>[0] }[] = localized(() => [
+  { type: "text", label: t("Texto"), hint: t("Escrever normalmente"), keys: ["texto", "text", "p"], ic: "file" },
+  { type: "todo", label: t("Tarefa"), hint: t("Caixinha para ticar"), keys: ["todo", "tarefa", "check", "task"], ic: "todo" },
+  { type: "heading", label: t("Título"), hint: t("Seção em destaque"), keys: ["titulo", "título", "h1", "heading", "title"], ic: "caseSensitive" },
+  { type: "bullet", label: t("Lista"), hint: t("Item com marcador"), keys: ["lista", "bullet", "ul", "item", "list"], ic: "menu" },
+]);
 
 const SHORTCUTS: [RegExp, Kind][] = [
   [/^\[ ?\] /, "todo"],
@@ -98,10 +99,10 @@ const block = (type: Kind, text = ""): Block => ({ id: uid(), type, text, ...(ty
 
 function ago(ts: number) {
   const s = Math.round((Date.now() - ts) / 1000);
-  if (s < 60) return "agora";
-  if (s < 3600) return `${Math.round(s / 60)} min`;
-  if (s < 86400) return `${Math.round(s / 3600)} h`;
-  return new Date(ts).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
+  if (s < 60) return t("agora");
+  if (s < 3600) return t("{n} min", { n: Math.round(s / 60) });
+  if (s < 86400) return t("{n} h", { n: Math.round(s / 3600) });
+  return new Date(ts).toLocaleDateString(locale(), { day: "2-digit", month: "short" });
 }
 
 function normalize(raw: unknown): Page | null {
@@ -129,7 +130,7 @@ async function load(id: string) {
     books.set(id, { pages: (Array.isArray(raw.pages) ? raw.pages : []).map(normalize).filter((p): p is Page => !!p) });
   } catch (e) {
     books.set(id, { pages: [] });
-    host.toast(`Não deu para ler as notas: ${e}`);
+    host.toast(t("Não deu para ler as notas: {error}", { error: String(e) }));
   } finally {
     loading.delete(id);
     renderNotes();
@@ -144,7 +145,7 @@ function save(id: string) {
     setTimeout(() => {
       timers.delete(id);
       const b = books.get(id);
-      if (b) api.notesSave!(id, b).catch((e) => host.toast(`Não deu para salvar as notas: ${e}`));
+      if (b) api.notesSave!(id, b).catch((e) => host.toast(t("Não deu para salvar as notas: {error}", { error: String(e) })));
     }, 300),
   );
 }
@@ -183,7 +184,7 @@ function pageRow(book: string, p: Page) {
   const chat = chatName(book, p);
   const live = !!p.chat && p.chat === host.activeChatId();
   return `<button class="nt-page ${live ? "live" : ""}" data-book="${esc(book)}" data-page="${esc(p.id)}" title="${esc(preview.slice(0, 160))}">
-    ${icon(todos.length ? "todo" : "file", 14)}<span>${esc(p.title || preview.slice(0, 60) || "Sem título")}</span>
+    ${icon(todos.length ? "todo" : "file", 14)}<span>${esc(p.title || preview.slice(0, 60) || t("Sem título"))}</span>
     ${chat ? `<em class="nt-chip"><span class="nt-dot" style="--c:${esc(host.groups().find((g) => g.id === book)?.color ?? "var(--muted)")}"></span>${esc(chat)}</em>` : ""}
     <small class="${todos.length && done === todos.length ? "all-done" : ""}">${esc(meta)}</small>
   </button>`;
@@ -199,13 +200,13 @@ function section(id: string, name: string, color?: string) {
     ? `<p class="nt-empty">${icon("loader", 13, "spin")}</p>`
     : pages.length
       ? pages.map((p) => pageRow(id, p)).join("")
-      : `<button class="nt-new" data-act="new" data-book="${esc(id)}">${icon("plus", 13)} Nova página</button>`;
+      : `<button class="nt-new" data-act="new" data-book="${esc(id)}">${icon("plus", 13)} ${t("Nova página")}</button>`;
   return `<section class="nt-sec">
     <div class="nt-sec-head" data-act="fold" data-book="${esc(id)}">
       <span class="fx-chev">${icon(isClosed ? "chevronRight" : "chevronDown", 12)}</span>
       ${color ? `<span class="proj-dot" style="background:${esc(color)}"></span>` : icon("notes", 13)}
       <b>${esc(name)}</b>${pages.length ? `<small>${pages.length}</small>` : ""}
-      <button class="icon" data-act="new" data-book="${esc(id)}" title="Nova página">${icon("plus", 14)}</button>
+      <button class="icon" data-act="new" data-book="${esc(id)}" title="${t("Nova página")}">${icon("plus", 14)}</button>
     </div>
     ${isClosed ? "" : `<div class="nt-pages">${body}</div>`}
   </section>`;
@@ -213,12 +214,12 @@ function section(id: string, name: string, color?: string) {
 
 function blockRow(b: Block) {
   const todo = b.type === "todo";
-  const placeholder = { text: "Escreva, ou / para comandos", todo: "Tarefa", heading: "Título", bullet: "Item" }[b.type];
+  const placeholder = { text: t("Escreva, ou / para comandos"), todo: t("Tarefa"), heading: t("Título"), bullet: t("Item") }[b.type];
   return `<div class="nt-block ${b.type} ${b.done ? "done" : ""}" data-block="${esc(b.id)}">
-    ${todo ? `<button class="nt-check" data-act="check" tabindex="-1" title="Concluir (⌘↵)">${b.done ? icon("check", 12) : ""}</button>` : ""}
+    ${todo ? `<button class="nt-check" data-act="check" tabindex="-1" title="${t("Concluir (⌘↵)")}">${b.done ? icon("check", 12) : ""}</button>` : ""}
     ${b.type === "bullet" ? `<span class="nt-bullet"></span>` : ""}
     <textarea class="nt-line" rows="1" spellcheck="false" placeholder="${placeholder}">${esc(b.text)}</textarea>
-    <button class="icon nt-swap" data-act="swap" tabindex="-1" title="${todo ? "Virar texto" : "Virar tarefa"}">${icon(todo ? "file" : "todo", 12)}</button>
+    <button class="icon nt-swap" data-act="swap" tabindex="-1" title="${todo ? t("Virar texto") : t("Virar tarefa")}">${icon(todo ? "file" : "todo", 12)}</button>
   </div>`;
 }
 
@@ -269,14 +270,14 @@ function chatSelect(p: Page) {
   const chats = host.chats(open.book);
   const gone = p.chat && !chats.some((c) => c.id === p.chat);
   const options = [
-    { id: "", label: g?.name ?? "Projeto", hint: "projeto todo" },
+    { id: "", label: g?.name ?? t("Projeto"), hint: t("projeto todo") },
     ...chats.map((c) => ({ id: c.id, label: c.title, hint: "" })),
-    ...(gone ? [{ id: p.chat!, label: p.chatTitle ?? "chat", hint: "encerrado" }] : []),
+    ...(gone ? [{ id: p.chat!, label: p.chatTitle ?? "chat", hint: t("encerrado") }] : []),
   ];
   const now = options.find((o) => o.id === (p.chat ?? "")) ?? options[0];
   const dot = (main: boolean) => `<span class="nt-dot ${main ? "main" : ""}" style="--c:${esc(g?.color ?? "var(--muted)")}"></span>`;
   return `<div class="nt-assoc-wrap">
-    <button class="nt-assoc ${assocOpen ? "on" : ""}" data-act="assoc" title="Associar a um chat deste projeto">${dot(!p.chat)}<span>${esc(now.label)}</span>${icon("chevronDown", 12)}</button>
+    <button class="nt-assoc ${assocOpen ? "on" : ""}" data-act="assoc" title="${t("Associar a um chat deste projeto")}">${dot(!p.chat)}<span>${esc(now.label)}</span>${icon("chevronDown", 12)}</button>
     ${
       assocOpen
         ? `<div class="nt-assoc-menu">${options
@@ -294,17 +295,17 @@ function pageView(p: Page) {
   const done = todos.filter((b) => b.done).length;
   return `<div class="nt-ed">
     <div class="nt-ed-head">
-      <button class="icon" data-act="back" title="Voltar (Esc)">${icon("arrowLeft", 14)}</button>
+      <button class="icon" data-act="back" title="${t("Voltar (Esc)")}">${icon("arrowLeft", 14)}</button>
       ${chatSelect(p)}
       <span class="spacer"></span>
       ${todos.length ? `<span class="nt-count">${done}/${todos.length}</span>` : ""}
-      <button class="icon" data-act="del-page" title="Apagar página">${icon("trash", 13)}</button>
+      <button class="icon" data-act="del-page" title="${t("Apagar página")}">${icon("trash", 13)}</button>
     </div>
-    <input class="nt-title" value="${esc(p.title)}" placeholder="Sem título" spellcheck="false" />
+    <input class="nt-title" value="${esc(p.title)}" placeholder="${t("Sem título")}" spellcheck="false" />
     <div class="nt-blocks">${p.blocks.map(blockRow).join("")}</div>
     <div class="nt-ed-add">
-      <button data-act="add-text">${icon("plus", 12)} Texto</button>
-      <button data-act="add-todo">${icon("todo", 12)} Tarefa</button>
+      <button data-act="add-text">${icon("plus", 12)} ${t("Texto")}</button>
+      <button data-act="add-todo">${icon("todo", 12)} ${t("Tarefa")}</button>
     </div>
   </div>`;
 }
@@ -346,7 +347,7 @@ export function renderNotes() {
   const scroll = wrap.querySelector(".nt-body")?.scrollTop ?? 0;
   const active = host.activeGroupId();
   const groups = [...host.groups()].sort((a, b) => (a.id === active ? -1 : b.id === active ? 1 : 0));
-  wrap.innerHTML = `<div class="nt-body">${section(GENERAL, "Gerais")}${groups.map((g) => section(g.id, g.name, g.color)).join("")}</div>`;
+  wrap.innerHTML = `<div class="nt-body">${section(GENERAL, t("Gerais"))}${groups.map((g) => section(g.id, g.name, g.color)).join("")}</div>`;
   wrap.querySelector(".nt-body")!.scrollTop = scroll;
 }
 
@@ -552,7 +553,7 @@ async function onClick(e: MouseEvent) {
   if (!p || !open) return;
   if (act === "back") return back();
   if (act === "del-page") {
-    if (!isEmpty(p) && !(await host.confirm(`Apagar <b>${esc(p.title || "esta página")}</b>?`))) return;
+    if (!isEmpty(p) && !(await host.confirm(t("Apagar <b>{title}</b>?", { title: esc(p.title || t("esta página")) })))) return;
     const b = books.get(open.book)!;
     b.pages = b.pages.filter((x) => x !== p);
     save(open.book);
@@ -582,9 +583,16 @@ async function onClick(e: MouseEvent) {
 export function initNotes(h: NotesHost) {
   host = h;
   root = document.querySelector("#notes") as HTMLElement;
-  root.innerHTML = `<header class="fx-head"><span>Notas</span>
-      <button class="icon" data-act="close" title="Fechar">${icon("x", 14)}</button></header>
-    <div class="nt-wrap"></div><div class="files-resize" title="Arraste para ajustar · duplo clique para o tamanho padrão"></div>`;
+  root.innerHTML = `<header class="fx-head"></header><div class="nt-wrap"></div><div class="files-resize"></div>`;
+  const relabel = () => {
+    root.querySelector(".fx-head")!.innerHTML = `<span>${t("Notas")}</span>
+      <button class="icon" data-act="close" title="${t("Fechar")}">${icon("x", 14)}</button>`;
+    root.querySelector(".files-resize")!.setAttribute("title", t("Arraste para ajustar · duplo clique para o tamanho padrão"));
+    delete root.querySelector<HTMLElement>(".nt-wrap")!.dataset.showing;
+    renderNotes();
+  };
+  relabel();
+  onLangChange(relabel);
   root.addEventListener("click", (e) => void onClick(e));
   root.addEventListener("keydown", onKey);
   root.addEventListener("input", onInput);

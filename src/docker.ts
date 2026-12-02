@@ -1,3 +1,4 @@
+import { onLangChange, t } from "./i18n";
 import { dockerMark, icon } from "./icons";
 import { esc } from "./labels";
 import { openLogs, setLogToast } from "./logviewer";
@@ -53,6 +54,10 @@ export function initDocker(h: DockerHost) {
   root = document.querySelector<HTMLElement>("#docker-view")!;
   root.innerHTML = `<div class="run-bar dk-bar"></div><div class="dk-list"></div>`;
   root.addEventListener("click", (e) => void onClick(e));
+  onLangChange(() => {
+    root.querySelector(".dk-bar")!.innerHTML = "";
+    renderDocker();
+  });
   root.addEventListener("input", (e) => {
     const el = e.target as HTMLInputElement;
     if (!el.matches(".dk-search")) return;
@@ -97,8 +102,8 @@ function chips() {
   const chip = (key: string, label: string, n: number, dot = "") =>
     `<button class="run-group ${filter === key ? "on" : ""}" data-filter="${esc(key)}">${dot}${label}<small>${n}</small></button>`;
   return [
-    chip("all", "Todos", all.length),
-    chip("running", "Rodando", up),
+    chip("all", t("Todos"), all.length),
+    chip("running", t("Rodando"), up),
     ...groups.map((g) =>
       chip(g!.id, esc(g!.name), all.filter((c) => c.groupId === g!.id).length, `<span class="proj-dot" style="background:${esc(g!.color)}"></span>`),
     ),
@@ -109,8 +114,8 @@ function renderBar() {
   const bar = root.querySelector<HTMLElement>(".dk-bar")!;
   if (!bar.querySelector(".dk-search")) {
     bar.innerHTML = `<div class="run-groups"></div><span class="spacer"></span>
-      <label class="dk-search-wrap">${icon("search", 13)}<input class="dk-search" type="search" placeholder="Filtrar containers" spellcheck="false" /></label>
-      <button class="icon" data-act="refresh" title="Atualizar">${icon("refresh", 14)}</button>`;
+      <label class="dk-search-wrap">${icon("search", 13)}<input class="dk-search" type="search" placeholder="${t("Filtrar containers")}" spellcheck="false" /></label>
+      <button class="icon" data-act="refresh" title="${t("Atualizar")}">${icon("refresh", 14)}</button>`;
   }
   bar.querySelector<HTMLElement>(".run-groups")!.innerHTML = data?.running ? chips() : "";
   bar.querySelector<HTMLElement>(".dk-search-wrap")!.hidden = !data?.running;
@@ -133,18 +138,18 @@ function row(c: DockerContainer) {
   const up = isUp(c);
   const k = `c:${c.id}`;
   const ports = c.ports
-    .map((p) => `<a class="run-port" data-port="${p}" title="Abrir http://localhost:${p}">:${p} ${icon("external", 10)}</a>`)
+    .map((p) => `<a class="run-port" data-port="${p}" title="${t("Abrir http://localhost:{port}", { port: p })}">:${p} ${icon("external", 10)}</a>`)
     .join("");
   const main = up
-    ? actionButton("stop", k, "Parar", "stop") + actionButton("restart", k, "Reiniciar", "restart")
+    ? actionButton("stop", k, t("Parar"), "stop") + actionButton("restart", k, t("Reiniciar"), "restart")
     : c.state === "paused"
-      ? actionButton("unpause", k, "Retomar", "play")
-      : actionButton("start", k, "Iniciar", "play", "go");
+      ? actionButton("unpause", k, t("Retomar"), "play")
+      : actionButton("start", k, t("Iniciar"), "play", "go");
   const extra =
-    (c.state === "running" ? actionButton("pause", k, "Pausar", "pause") + actionButton("shell", k, "Abrir terminal no container", "terminal") : "") +
-    `<button class="btn sm dk-logs-btn" data-act="logs" title="Ver os logs">${icon("logs", 12)} Logs</button>` +
-    (!up ? actionButton("rm", k, "Remover container", "trash", "danger") : "");
-  return `<div class="dk-row" data-id="${esc(c.id)}" title="Clique para ver os logs">
+    (c.state === "running" ? actionButton("pause", k, t("Pausar"), "pause") + actionButton("shell", k, t("Abrir terminal no container"), "terminal") : "") +
+    `<button class="btn sm dk-logs-btn" data-act="logs" title="${t("Ver os logs")}">${icon("logs", 12)} Logs</button>` +
+    (!up ? actionButton("rm", k, t("Remover container"), "trash", "danger") : "");
+  return `<div class="dk-row" data-id="${esc(c.id)}" title="${t("Clique para ver os logs")}">
     <span class="run-dot ${stateClass(c)}" title="${esc(c.state)}"></span>
     <div class="dk-name"><b title="${esc(c.name)}">${esc(c.service ?? c.name)}</b><small title="${esc(c.image)}">${esc(c.image)}</small></div>
     <span class="dk-status">${esc(c.status)}</span>
@@ -161,9 +166,9 @@ function section(key: string, title: string, list: DockerContainer[]) {
   const k = `p:${key}`;
   const bulk = first?.project
     ? `<div class="dk-actions">
-        <button class="btn sm dk-logs-btn" data-act="logs" title="Logs de todos os serviços">${icon("logs", 12)} Logs</button>
-        ${up < list.length ? actionButton("start", k, "Iniciar todos", "play", "go") : ""}
-        ${up ? actionButton("stop", k, "Parar todos", "stop") + actionButton("restart", k, "Reiniciar todos", "restart") : ""}
+        <button class="btn sm dk-logs-btn" data-act="logs" title="${t("Logs de todos os serviços")}">${icon("logs", 12)} Logs</button>
+        ${up < list.length ? actionButton("start", k, t("Iniciar todos"), "play", "go") : ""}
+        ${up ? actionButton("stop", k, t("Parar todos"), "stop") + actionButton("restart", k, t("Reiniciar todos"), "restart") : ""}
       </div>`
     : "";
   return `<section class="dk-section ${closed ? "closed" : ""}" data-section="${esc(key)}">
@@ -174,7 +179,7 @@ function section(key: string, title: string, list: DockerContainer[]) {
       ${g ? `<span class="dk-proj"><span class="proj-dot" style="background:${esc(g.color)}"></span>${esc(g.name)}</span>` : ""}
       ${first?.workdir ? `<small title="${esc(first.workdir)}">${esc(shortPath(first.workdir))}</small>` : ""}
       <span class="spacer"></span>
-      <span class="dk-count ${up ? "up" : ""}">${up}/${list.length} rodando</span>
+      <span class="dk-count ${up ? "up" : ""}">${t("{up}/{total} rodando", { up, total: list.length })}</span>
       ${bulk}
     </header>
     ${closed ? "" : `<div class="dk-rows">${list.map(row).join("")}</div>`}
@@ -182,23 +187,23 @@ function section(key: string, title: string, list: DockerContainer[]) {
 }
 
 function emptyState() {
-  if (!data) return `<div class="run-empty">${icon("loader", 22)}<p>Consultando o Docker…</p></div>`;
+  if (!data) return `<div class="run-empty">${icon("loader", 22)}<p>${t("Consultando o Docker…")}</p></div>`;
   if (!data.installed) {
-    return `<div class="run-empty">${dockerMark(26)}<h3>Docker não encontrado</h3>
-      <p>Instale o Docker Desktop (ou o docker CLI) e reabra o Coliseu para gerenciar os containers por aqui.</p></div>`;
+    return `<div class="run-empty">${dockerMark(26)}<h3>${t("Docker não encontrado")}</h3>
+      <p>${t("Instale o Docker Desktop (ou o docker CLI) e reabra o Coliseu para gerenciar os containers por aqui.")}</p></div>`;
   }
   if (!data.running) {
     const mac = navigator.userAgent.includes("Mac");
-    return `<div class="run-empty">${dockerMark(26)}<h3>O Docker não está rodando</h3>
-      <p>${esc(data.error?.split("\n")[0] ?? "Não deu para falar com o daemon do Docker.")}</p>
-      <div class="run-empty-actions">${mac && api.dockerOpen ? `<button class="btn primary" data-act="open-desktop">${icon("play", 14)} Abrir o Docker Desktop</button>` : ""}
-      <button class="btn" data-act="refresh">${icon("refresh", 14)} Tentar de novo</button></div></div>`;
+    return `<div class="run-empty">${dockerMark(26)}<h3>${t("O Docker não está rodando")}</h3>
+      <p>${esc(data.error?.split("\n")[0] ?? t("Não deu para falar com o daemon do Docker."))}</p>
+      <div class="run-empty-actions">${mac && api.dockerOpen ? `<button class="btn primary" data-act="open-desktop">${icon("play", 14)} ${t("Abrir o Docker Desktop")}</button>` : ""}
+      <button class="btn" data-act="refresh">${icon("refresh", 14)} ${t("Tentar de novo")}</button></div></div>`;
   }
   if (!data.containers.length) {
-    return `<div class="run-empty">${dockerMark(26)}<h3>Nenhum container</h3>
-      <p>Suba algo com <code>docker compose up</code> numa Janela do projeto e ele aparece aqui.</p></div>`;
+    return `<div class="run-empty">${dockerMark(26)}<h3>${t("Nenhum container")}</h3>
+      <p>${t("Suba algo com <code>docker compose up</code> numa Janela do projeto e ele aparece aqui.")}</p></div>`;
   }
-  return `<div class="run-empty"><p>Nenhum container neste filtro.</p></div>`;
+  return `<div class="run-empty"><p>${t("Nenhum container neste filtro.")}</p></div>`;
 }
 
 function renderList() {
@@ -223,7 +228,7 @@ function renderList() {
     const ub = byProject.get(b)!.some(isUp) ? 0 : 1;
     return ga - gb || ua - ub || a.localeCompare(b);
   });
-  list.innerHTML = keys.map((k) => section(k || "_solo", k || "Containers avulsos", byProject.get(k)!.sort((x, y) => (x.service ?? x.name).localeCompare(y.service ?? y.name)))).join("");
+  list.innerHTML = keys.map((k) => section(k || "_solo", k || t("Containers avulsos"), byProject.get(k)!.sort((x, y) => (x.service ?? x.name).localeCompare(y.service ?? y.name)))).join("");
   list.scrollTop = scroll;
 }
 
@@ -262,7 +267,7 @@ function projectLogs(project: string, first: DockerContainer) {
   openLogs({
     key: `p:${project}`,
     title: project,
-    subtitle: "todos os serviços",
+    subtitle: t("todos os serviços"),
     fetch: () => api.dockerLogs!(project, 1000, true),
     toWindow: () => openWindow(first, `docker compose -p ${project} logs -f --tail 100`, `${project} · logs`),
   });
@@ -271,7 +276,7 @@ function projectLogs(project: string, first: DockerContainer) {
 function openWindow(c: DockerContainer, cmd: string, label: string) {
   if (!host) return;
   const gid = c.groupId ?? host.activeGroupId() ?? host.cfg().groups[0]?.id;
-  if (!gid) return host.toast("Crie um projeto primeiro para abrir a janela.");
+  if (!gid) return host.toast(t("Crie um projeto primeiro para abrir a janela."));
   host.openWindow(gid, c.workdir ?? groupOf(gid)?.cwd ?? "~/", cmd, label);
 }
 
@@ -290,7 +295,7 @@ async function onClick(e: MouseEvent) {
   if (act === "refresh") return void poll();
   if (act === "open-desktop") {
     await api.dockerOpen?.().catch((err) => host?.toast(String(err)));
-    host?.toast("Abrindo o Docker Desktop…");
+    host?.toast(t("Abrindo o Docker Desktop…"));
     return;
   }
   const id = el.closest<HTMLElement>("[data-id]")?.dataset.id;
@@ -302,7 +307,7 @@ async function onClick(e: MouseEvent) {
     if (act === "logs") return containerLogs(c);
     if (act === "shell") return openWindow(c, `docker exec -it ${c.name} sh -c 'command -v bash >/dev/null && exec bash || exec sh'`, `${label} · shell`);
     if (act === "rm") {
-      const ok = await host!.confirm(`Remover o container <b>${esc(c.name)}</b>? Os dados que não estão em volume se perdem.`);
+      const ok = await host!.confirm(t("Remover o container <b>{name}</b>? Os dados que não estão em volume se perdem.", { name: esc(c.name) }));
       if (!ok) return;
     }
     return void run(`c:${c.id}`, [c.id], act as Verb, label);

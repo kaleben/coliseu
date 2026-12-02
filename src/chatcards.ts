@@ -2,6 +2,7 @@
 // edições, saída de comando com cores ANSI e lista de tarefas.
 
 import { esc } from "./labels";
+import { t } from "./i18n";
 
 // ---------- Diff de linhas ----------
 
@@ -86,7 +87,7 @@ export function diffHtml(ops: Op[]) {
       continue;
     }
     if (count >= MAX_ROWS) {
-      rows.push(`<div class="dl gap">… (mais ${shown - count} linhas)</div>`);
+      rows.push(`<div class="dl gap">${t("… (mais {n} linhas)", { n: shown - count })}</div>`);
       break;
     }
     if (gap && rows.length) rows.push(`<div class="dl gap">⋯</div>`);

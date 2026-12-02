@@ -1,4 +1,5 @@
 import { icon } from "./icons";
+import { t } from "./i18n";
 import { esc } from "./labels";
 import { api } from "./transport";
 
@@ -61,15 +62,15 @@ function head(w: LogWin) {
   const f = w.floating;
   return `<div class="lw-title"><b>${esc(w.src.title)}</b><small>${esc(w.src.subtitle)}</small></div>
     <span class="spacer"></span>
-    <label class="lw-filter">${icon("search", 12)}<input type="search" placeholder="Filtrar linhas" value="${esc(w.filter)}" spellcheck="false" /></label>
-    <button class="icon" data-lw="copy" title="Copiar logs">${icon("copy", 13)}</button>
-    <button class="icon" data-lw="window" title="Adicionar às Janelas (ao vivo, com docker logs -f)">${icon("terminal", 13)}</button>
+    <label class="lw-filter">${icon("search", 12)}<input type="search" placeholder="${t("Filtrar linhas")}" value="${esc(w.filter)}" spellcheck="false" /></label>
+    <button class="icon" data-lw="copy" title="${t("Copiar logs")}">${icon("copy", 13)}</button>
+    <button class="icon" data-lw="window" title="${t("Adicionar às Janelas (ao vivo, com docker logs -f)")}">${icon("terminal", 13)}</button>
     ${
       f
-        ? `<button class="icon" data-lw="modal" title="Expandir">${icon("maximize", 13)}</button>`
-        : `<button class="icon" data-lw="float" title="Deixar flutuando enquanto você usa o resto do app">${icon("float", 13)}</button>`
+        ? `<button class="icon" data-lw="modal" title="${t("Expandir")}">${icon("maximize", 13)}</button>`
+        : `<button class="icon" data-lw="float" title="${t("Deixar flutuando enquanto você usa o resto do app")}">${icon("float", 13)}</button>`
     }
-    <button class="icon" data-lw="close" title="Fechar (Esc)">${icon("x", 14)}</button>`;
+    <button class="icon" data-lw="close" title="${t("Fechar (Esc)")}">${icon("x", 14)}</button>`;
 }
 
 function paint(w: LogWin) {
@@ -77,7 +78,7 @@ function paint(w: LogWin) {
   const q = w.filter.toLowerCase();
   const all = w.text ?? "";
   const text = q ? all.split("\n").filter((l) => l.toLowerCase().includes(q)).join("\n") : all;
-  w.pre.textContent = text || (q ? "Nenhuma linha com esse filtro." : "Sem logs.");
+  w.pre.textContent = text || (q ? t("Nenhuma linha com esse filtro.") : t("Sem logs."));
   if (atBottom) w.pre.scrollTop = w.pre.scrollHeight;
 }
 
@@ -162,7 +163,7 @@ export function openLogs(src: LogSource) {
   const modal = [...wins.values()].find((w) => !w.floating);
   if (modal) close(modal.src.key);
   const el = document.createElement("div");
-  el.innerHTML = `<header class="lw-head"></header><pre class="lw-log">Carregando logs…</pre>`;
+  el.innerHTML = `<header class="lw-head"></header><pre class="lw-log">${t("Carregando logs…")}</pre>`;
   const w: LogWin = { src, el, pre: el.querySelector("pre")!, text: null, filter: "", floating: false, timer: setInterval(() => void refresh(w), 2000) };
   wins.set(src.key, w);
   el.addEventListener("mousedown", (e) => {
@@ -181,7 +182,7 @@ export function openLogs(src: LogSource) {
     if (act === "close") return close(src.key);
     if (act === "copy") {
       void api.clipboardWrite(w.pre.textContent ?? "");
-      return toast("Logs copiados");
+      return toast(t("Logs copiados"));
     }
     if (act === "window") {
       close(src.key);

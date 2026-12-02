@@ -6,6 +6,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { homeDir } from "@tauri-apps/api/path";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { t } from "./i18n";
 
 export interface Group {
   id: string;
@@ -327,6 +328,7 @@ export interface Transport {
   clipboardImage?(): Promise<string | null>;
   pickImages?(): Promise<string[]>;
   prsRepoGroups?(): Promise<Record<string, string>>;
+  setLang?(lang: string): void;
   notesGet?(groupId: string): Promise<unknown>;
   notesSave?(groupId: string, data: unknown): Promise<void>;
   dockerList?(): Promise<DockerState>;
@@ -476,6 +478,7 @@ export const tauriTransport: Transport = {
   procSuggest: (groupId) => invoke("proc_suggest", { groupId }),
   clipboardImage: () => invoke("clipboard_image"),
   prsRepoGroups: () => invoke("prs_repo_groups"),
+  setLang: (lang) => void invoke("set_lang", { lang }),
   notesGet: (groupId) => invoke("notes_get", { groupId }),
   notesSave: (groupId, data) => invoke("notes_save", { groupId, data }),
   dockerList: () => invoke("docker_list"),
@@ -577,7 +580,7 @@ function createWsTransport(): Transport {
     ws.binaryType = "arraybuffer";
     ready = new Promise((res, rej) => {
       ws.onopen = () => res();
-      ws.onerror = () => rej(new Error("sem conexão com o Coliseu"));
+      ws.onerror = () => rej(new Error(t("sem conexão com o Coliseu")));
     });
     ws.onmessage = (ev) => {
       if (ev.data instanceof ArrayBuffer) {
@@ -599,7 +602,7 @@ function createWsTransport(): Transport {
     };
     ws.onclose = () => {
       document.body.classList.add("disconnected");
-      for (const p of pending.values()) p.rej("conexão perdida");
+      for (const p of pending.values()) p.rej(t("conexão perdida"));
       pending.clear();
       reconnectOverlay();
     };
@@ -619,7 +622,7 @@ function createWsTransport(): Transport {
     if (document.querySelector(".reconnect")) return;
     const d = document.createElement("div");
     d.className = "reconnect";
-    d.textContent = "Reconectando ao Coliseu…";
+    d.textContent = t("Reconectando ao Coliseu…");
     document.body.appendChild(d);
     // Queda rápida: só a pílula. Passou de 6 s: a tela "sem conexão" completa (a
     // mesma de quando o app abre com o PC fora do ar; ela recarrega o app sozinha).
@@ -629,7 +632,7 @@ function createWsTransport(): Transport {
       f.className = "offline-screen";
       if (offlineHtml) f.srcdoc = offlineHtml;
       else f.src = "/offline.html"; // sem cópia: o service worker entrega a guardada
-      f.title = "Sem conexão com o PC";
+      f.title = t("Sem conexão com o PC");
       document.body.appendChild(f);
     }, 6000);
     const tryAgain = async () => {
@@ -668,9 +671,9 @@ function createWsTransport(): Transport {
     chatHistory: (id) => call("chat_history", { id }),
     chatStates: () => call("chat_states"),
     onChatEvent: (cb) => void chatListeners.push(cb),
-    remoteStatus: () => Promise.reject("disponível só no desktop"),
-    remoteSet: () => Promise.reject("disponível só no desktop"),
-    remoteNewToken: () => Promise.reject("disponível só no desktop"),
+    remoteStatus: () => Promise.reject(t("disponível só no desktop")),
+    remoteSet: () => Promise.reject(t("disponível só no desktop")),
+    remoteNewToken: () => Promise.reject(t("disponível só no desktop")),
     stateGet: async () => {
       const cfg = await call<Config>("state_get");
       // Layout de abas é por aparelho.
@@ -736,27 +739,27 @@ function createWsTransport(): Transport {
       }
     },
     openUrl: (u) => void window.open(u, "_blank", "noopener"),
-    setupCheck: () => Promise.reject("disponível só no desktop"),
+    setupCheck: () => Promise.reject(t("disponível só no desktop")),
     setupProjects: () => Promise.resolve([]),
-    voiceSet: () => Promise.reject("disponível só no desktop"),
+    voiceSet: () => Promise.reject(t("disponível só no desktop")),
     pickFolder: () => Promise.resolve(null),
-    fsList: () => Promise.reject("disponível só no desktop"),
-    fsRead: () => Promise.reject("disponível só no desktop"),
-    fsWrite: () => Promise.reject("disponível só no desktop"),
-    fsOpen: () => Promise.reject("disponível só no desktop"),
-    fsReveal: () => Promise.reject("disponível só no desktop"),
-    navegadorCheck: () => Promise.reject("disponível só no desktop"),
-    navegadorAbrirDepuracao: () => Promise.reject("disponível só no desktop"),
-    navegadorMcpAdd: () => Promise.reject("disponível só no desktop"),
-    gravacaoPreparar: () => Promise.reject("disponível só no desktop"),
+    fsList: () => Promise.reject(t("disponível só no desktop")),
+    fsRead: () => Promise.reject(t("disponível só no desktop")),
+    fsWrite: () => Promise.reject(t("disponível só no desktop")),
+    fsOpen: () => Promise.reject(t("disponível só no desktop")),
+    fsReveal: () => Promise.reject(t("disponível só no desktop")),
+    navegadorCheck: () => Promise.reject(t("disponível só no desktop")),
+    navegadorAbrirDepuracao: () => Promise.reject(t("disponível só no desktop")),
+    navegadorMcpAdd: () => Promise.reject(t("disponível só no desktop")),
+    gravacaoPreparar: () => Promise.reject(t("disponível só no desktop")),
     gravacaoCancelar: () => Promise.resolve(),
-    gravacaoParar: () => Promise.reject("disponível só no desktop"),
+    gravacaoParar: () => Promise.reject(t("disponível só no desktop")),
     gravacaoEstado: () => Promise.resolve({ ativa: false, preparando: false, etapas: 0, limite: false, expirou: false }),
     onGravacao: () => {},
     onGravacaoAtalho: () => {},
     updateCheck: () => Promise.resolve({ mode: "", current: "", supported: false, latest: null, changes: [], blocked: null }),
-    updateRun: () => Promise.reject("disponível só no desktop"),
-    updateRestart: () => Promise.reject("disponível só no desktop"),
+    updateRun: () => Promise.reject(t("disponível só no desktop")),
+    updateRestart: () => Promise.reject(t("disponível só no desktop")),
     onUpdateProgress: () => {},
   };
 }

@@ -1,14 +1,15 @@
 // Temas: tokens de CSS (em styles.css, por [data-theme]) + paleta do terminal.
 import type { ITheme } from "@xterm/xterm";
+import { localized, t } from "./i18n";
 
 export type ThemeId = "preto" | "grafite" | "gruvbox" | "claro";
 
-export const THEMES: { id: ThemeId; label: string; desc: string }[] = [
-  { id: "preto", label: "Preto", desc: "Fundo preto, contraste alto" },
-  { id: "grafite", label: "Grafite", desc: "Cinza-escuro, mais suave" },
-  { id: "gruvbox", label: "Gruvbox", desc: "Gruvbox Material Dark, tons quentes" },
-  { id: "claro", label: "Claro", desc: "Fundo branco" },
-];
+export const THEMES: { id: ThemeId; label: string; desc: string }[] = localized(() => [
+  { id: "preto", label: t("Preto"), desc: t("Fundo preto, contraste alto") },
+  { id: "grafite", label: t("Grafite"), desc: t("Cinza-escuro, mais suave") },
+  { id: "gruvbox", label: "Gruvbox", desc: t("Gruvbox Material Dark, tons quentes") },
+  { id: "claro", label: t("Claro"), desc: t("Fundo branco") },
+]);
 
 const ANSI_DARK = {
   black: "#27272a", red: "#f87171", green: "#4ade80", yellow: "#facc15",
@@ -74,15 +75,15 @@ export const TERM_THEMES: Record<ThemeId, ITheme> = {
 
 const FALLBACK = '"DejaVu Sans Mono", Menlo, monospace';
 
-export const TERM_FONTS: { id: string; label: string; css: string }[] = [
+export const TERM_FONTS: { id: string; label: string; css: string }[] = localized(() => [
   { id: "ubuntu", label: "Ubuntu Mono", css: `"Ubuntu Mono", ${FALLBACK}` },
   { id: "jetbrains", label: "JetBrains Mono", css: `"JetBrains Mono", ${FALLBACK}` },
   { id: "dejavu", label: "DejaVu Sans Mono", css: FALLBACK },
   { id: "menlo", label: "Menlo", css: `Menlo, ${FALLBACK}` },
   { id: "sfmono", label: "SF Mono", css: `"SF Mono", ui-monospace, ${FALLBACK}` },
   { id: "fira", label: "Fira Code", css: `"Fira Code", ${FALLBACK}` },
-  { id: "custom", label: "Personalizada…", css: FALLBACK },
-];
+  { id: "custom", label: t("Personalizada…"), css: FALLBACK },
+]);
 
 export function fontCss(id: string, custom = "") {
   const name = custom.trim().replace(/["\\;{}]/g, "");

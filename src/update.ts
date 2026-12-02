@@ -1,21 +1,22 @@
 // Atualização pelo git: cartão no canto quando o GitHub tem versão nova. Ver docs/UPDATE_SPEC.md.
 import { api, type UpdateInfo, type UpdateProgress } from "./transport";
 import { esc } from "./labels";
+import { localized, t } from "./i18n";
 
 const DISMISS_KEY = "coliseu-update-dismissed";
 const FIRST_CHECK = 20_000;
 const EVERY = 6 * 60 * 60 * 1000;
-const STAGES: Record<"git" | "release", [UpdateProgress["stage"], string][]> = {
+const STAGES: Record<"git" | "release", [UpdateProgress["stage"], string][]> = localized(() => ({
   git: [
-    ["pull", "Baixando a versão nova"],
-    ["deps", "Instalando dependências"],
-    ["build", "Compilando (leva uns minutos)"],
+    ["pull", t("Baixando a versão nova")],
+    ["deps", t("Instalando dependências")],
+    ["build", t("Compilando (leva uns minutos)")],
   ],
   release: [
-    ["download", "Baixando a versão nova"],
-    ["install", "Instalando (o sistema pode pedir sua senha)"],
+    ["download", t("Baixando a versão nova")],
+    ["install", t("Instalando (o sistema pode pedir sua senha)")],
   ],
-};
+}));
 const stages = () => STAGES[info?.mode === "release" ? "release" : "git"];
 
 let card: HTMLElement | null = null;
@@ -56,14 +57,14 @@ function hide() {
 
 function offer(i: UpdateInfo) {
   const list = i.changes.slice(0, 5).map((c) => `<li>${esc(c)}</li>`).join("");
-  const more = i.changes.length > 5 ? `<li class="more">e mais ${i.changes.length - 5}</li>` : "";
+  const more = i.changes.length > 5 ? `<li class="more">${t("e mais {n}", { n: i.changes.length - 5 })}</li>` : "";
   const c = show(`
-    <div class="uc-head"><b>Nova versão do Coliseu${i.mode === "release" && i.latest ? ` (${esc(i.latest)})` : ""}</b><button class="uc-x" data-act="later" aria-label="Fechar">✕</button></div>
+    <div class="uc-head"><b>${t("Nova versão do Coliseu")}${i.mode === "release" && i.latest ? ` (${esc(i.latest)})` : ""}</b><button class="uc-x" data-act="later" aria-label="${t("Fechar")}">✕</button></div>
     ${list ? `<ul class="uc-changes">${list}${more}</ul>` : ""}
     ${i.blocked ? `<p class="uc-note">${esc(i.blocked)}</p>` : ""}
     <div class="uc-actions">
-      <button class="btn" data-act="later">Depois</button>
-      ${i.blocked ? "" : `<button class="btn primary" data-act="run">Atualizar</button>`}
+      <button class="btn" data-act="later">${t("Depois")}</button>
+      ${i.blocked ? "" : `<button class="btn primary" data-act="run">${t("Atualizar")}</button>`}
     </div>`);
   c.onclick = (e) => {
     const act = (e.target as HTMLElement).closest<HTMLElement>("[data-act]")?.dataset.act;
@@ -88,10 +89,10 @@ function progress(p: UpdateProgress) {
   const at = list.findIndex(([s]) => s === p.stage);
   const steps = list.map(([, label], n) => `<li class="${n < at ? "done" : n === at ? "now" : ""}">${n < at ? "✓" : n === at ? "•" : "○"} ${label}</li>`).join("");
   const c = show(`
-    <div class="uc-head"><b>Atualizando o Coliseu…</b></div>
+    <div class="uc-head"><b>${t("Atualizando o Coliseu…")}</b></div>
     <ul class="uc-steps">${steps}</ul>
     <div class="uc-line mono"></div>
-    <p class="uc-note">Pode continuar usando os terminais.</p>`);
+    <p class="uc-note">${t("Pode continuar usando os terminais.")}</p>`);
   c.onclick = null;
   c.dataset.stage = p.stage;
   if (p.line) c.querySelector(".uc-line")!.textContent = p.line;
@@ -100,11 +101,11 @@ function progress(p: UpdateProgress) {
 function ready() {
   running = false;
   const c = show(`
-    <div class="uc-head"><b>Coliseu atualizado ✓</b></div>
-    <p class="uc-note">Reinicie para usar a versão nova. Os terminais continuam onde estão.</p>
+    <div class="uc-head"><b>${t("Coliseu atualizado ✓")}</b></div>
+    <p class="uc-note">${t("Reinicie para usar a versão nova. Os terminais continuam onde estão.")}</p>
     <div class="uc-actions">
-      <button class="btn" data-act="later">Depois</button>
-      <button class="btn primary" data-act="restart">Reiniciar agora</button>
+      <button class="btn" data-act="later">${t("Depois")}</button>
+      <button class="btn primary" data-act="restart">${t("Reiniciar agora")}</button>
     </div>`);
   c.onclick = (e) => {
     const act = (e.target as HTMLElement).closest<HTMLElement>("[data-act]")?.dataset.act;
@@ -119,12 +120,12 @@ function ready() {
 function failed(log: string) {
   running = false;
   const c = show(`
-    <div class="uc-head"><b>Não deu para atualizar</b><button class="uc-x" data-act="close" aria-label="Fechar">✕</button></div>
+    <div class="uc-head"><b>${t("Não deu para atualizar")}</b><button class="uc-x" data-act="close" aria-label="${t("Fechar")}">✕</button></div>
     <pre class="uc-log mono">${esc(log.split("\n").slice(-12).join("\n"))}</pre>
-    <p class="uc-note">O Coliseu continua na versão atual.</p>
+    <p class="uc-note">${t("O Coliseu continua na versão atual.")}</p>
     <div class="uc-actions">
-      <button class="btn" data-act="copy">Copiar log</button>
-      <button class="btn" data-act="close">Fechar</button>
+      <button class="btn" data-act="copy">${t("Copiar log")}</button>
+      <button class="btn" data-act="close">${t("Fechar")}</button>
     </div>`);
   c.onclick = (e) => {
     const act = (e.target as HTMLElement).closest<HTMLElement>("[data-act]")?.dataset.act;
@@ -159,9 +160,9 @@ export async function checkForUpdate(manual = false): Promise<UpdateInfo | null>
 /** Linha da versão para as configurações. */
 export function versionLine(): string {
   if (!info) return "…";
-  if (info.mode === "release") return `Versão ${info.current}.`;
-  if (!info.supported) return `${info.current ? `Commit ${info.current}` : "Versão de desenvolvimento"}. A atualização automática funciona no Coliseu instalado por pacote ou compilado a partir do código (git clone).`;
-  return `Commit ${info.current}.`;
+  if (info.mode === "release") return t("Versão {version}.", { version: info.current });
+  if (!info.supported) return info.current ? t("Commit {commit}. A atualização automática funciona no Coliseu instalado por pacote ou compilado a partir do código (git clone).", { commit: info.current }) : t("Versão de desenvolvimento. A atualização automática funciona no Coliseu instalado por pacote ou compilado a partir do código (git clone).");
+  return t("Commit {commit}.", { commit: info.current });
 }
 
 export function initUpdates() {

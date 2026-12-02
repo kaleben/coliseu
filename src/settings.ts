@@ -5,6 +5,7 @@ import { THEMES, TERM_FONTS, type ThemeId } from "./themes";
 import qrcode from "qrcode-generator";
 import type { RemoteStatus } from "./transport";
 import { esc } from "./labels";
+import { langPref, type LangPref, locale, localized, setLangPref, t } from "./i18n";
 import { checkForUpdate, versionLine } from "./update";
 
 export interface NotifySettings {
@@ -131,24 +132,24 @@ function save() {
 
 type BoolKey = { [K in keyof NotifySettings]: NotifySettings[K] extends boolean ? K : never }[keyof NotifySettings];
 
-const EVENTS: [BoolKey, string, string][] = [
-  ["waiting", "Aguardando você", "O Claude ou o Codex pediu permissão ou fez uma pergunta."],
-  ["done", "Agente concluiu", "O Claude ou o Codex terminou de processar."],
-  ["subagent", "Subagent concluído", "Um subagent terminou o trabalho."],
-  ["longCmd", "Comando longo terminou", "Build, testes, deploy… que rodaram por muito tempo."],
-  ["exited", "Terminal encerrado", "O shell de um terminal fechou."],
-];
+const EVENTS: [BoolKey, string, string][] = localized(() => [
+  ["waiting", t("Aguardando você"), t("O Claude ou o Codex pediu permissão ou fez uma pergunta.")],
+  ["done", t("Agente concluiu"), t("O Claude ou o Codex terminou de processar.")],
+  ["subagent", t("Subagent concluído"), t("Um subagent terminou o trabalho.")],
+  ["longCmd", t("Comando longo terminou"), t("Build, testes, deploy… que rodaram por muito tempo.")],
+  ["exited", t("Terminal encerrado"), t("O shell de um terminal fechou.")],
+]);
 
-const PR_EVENTS: [keyof PrEvents, string, string][] = [
-  ["newPr", "PR nova", "Uma PR sua foi aberta."],
-  ["review", "Review mudou", "Aprovada ou mudanças pedidas."],
-  ["ciFail", "CI falhou", "Algum check falhou."],
-  ["ciPass", "CI passou", "Todos os checks passaram."],
-  ["ciPending", "CI começou a rodar", "Checks em execução (avisa bastante)."],
-  ["comment", "Comentário ou review novo", "De outra pessoa (os seus e os de bots não contam)."],
-  ["waitingMe", "Passou a aguardar você", "A vez de agir na PR é sua."],
-  ["closed", "Mesclada ou fechada", "A PR saiu da lista."],
-];
+const PR_EVENTS: [keyof PrEvents, string, string][] = localized(() => [
+  ["newPr", t("PR nova"), t("Uma PR sua foi aberta.")],
+  ["review", t("Review mudou"), t("Aprovada ou mudanças pedidas.")],
+  ["ciFail", t("CI falhou"), t("Algum check falhou.")],
+  ["ciPass", t("CI passou"), t("Todos os checks passaram.")],
+  ["ciPending", t("CI começou a rodar"), t("Checks em execução (avisa bastante).")],
+  ["comment", t("Comentário ou review novo"), t("De outra pessoa (os seus e os de bots não contam).")],
+  ["waitingMe", t("Passou a aguardar você"), t("A vez de agir na PR é sua.")],
+  ["closed", t("Mesclada ou fechada"), t("A PR saiu da lista.")],
+]);
 
 const toggle = (key: string, label: string, desc: string, on: boolean) => `
   <label class="row toggle">
@@ -167,64 +168,76 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
 
   const pages = (): Record<Tab, string> => ({
     look: `
-      <h3>Aparência</h3>
+      <h3>${t("Aparência")}</h3>
       <div class="field">
-        <div class="label">Tema</div>
+        <label><span class="label">Idioma · Language</span>
+          <select data-key="ui:lang">${(
+            [
+              ["auto", "Automático (sistema) · Automatic (system)"],
+              ["pt", "Português"],
+              ["en", "English"],
+            ] as const
+          )
+            .map(([v, label]) => `<option value="${v}" ${langPref() === v ? "selected" : ""}>${label}</option>`)
+            .join("")}</select></label>
+      </div>
+      <div class="field">
+        <div class="label">${t("Tema")}</div>
         <div class="themes">
           ${THEMES.map(
-            (t) => `<button class="theme-card ${ui.theme === t.id ? "on" : ""}" data-theme-pick="${t.id}">
-              <span class="swatch sw-${t.id}"><i></i><i></i><i></i></span>
-              <b>${esc(t.label)}</b><small>${esc(t.desc)}</small></button>`,
+            (th) => `<button class="theme-card ${ui.theme === th.id ? "on" : ""}" data-theme-pick="${th.id}">
+              <span class="swatch sw-${th.id}"><i></i><i></i><i></i></span>
+              <b>${esc(th.label)}</b><small>${esc(th.desc)}</small></button>`,
           ).join("")}
         </div>
       </div>
       <div class="field two">
-        <label><span class="label">Fonte do terminal</span>
+        <label><span class="label">${t("Fonte do terminal")}</span>
           <select data-key="ui:termFont">${TERM_FONTS.map(
             (f) => `<option value="${f.id}" ${ui.termFont === f.id ? "selected" : ""}>${esc(f.label)}</option>`,
           ).join("")}</select></label>
-        <label><span class="label">Tamanho</span>
+        <label><span class="label">${t("Tamanho")}</span>
           <input type="number" min="9" max="28" step="1" data-key="ui:termFontSize" value="${ui.termFontSize}" /></label>
       </div>
       <div class="field" id="font-custom" ${ui.termFont === "custom" ? "" : "hidden"}>
-        <label><span class="label">Nome da fonte</span>
-          <input type="text" data-key="ui:termFontCustom" value="${esc(ui.termFontCustom)}" placeholder="ex.: Fira Code, Hack Nerd Font" spellcheck="false" /></label>
-        <p class="hint">A fonte precisa estar instalada no sistema. Se não existir, o terminal usa a fonte padrão.</p>
+        <label><span class="label">${t("Nome da fonte")}</span>
+          <input type="text" data-key="ui:termFontCustom" value="${esc(ui.termFontCustom)}" placeholder="${t("ex.: Fira Code, Hack Nerd Font")}" spellcheck="false" /></label>
+        <p class="hint">${t("A fonte precisa estar instalada no sistema. Se não existir, o terminal usa a fonte padrão.")}</p>
       </div>
       ${api.native ? `<div class="field">
-        <label><span class="label">Shell dos terminais</span>
-          <select data-key="ui:termShell" id="term-shell"><option value="">Padrão do sistema</option></select></label>
-        <p class="hint">Vale para os terminais novos. Os abertos continuam no shell em que nasceram.</p>
+        <label><span class="label">${t("Shell dos terminais")}</span>
+          <select data-key="ui:termShell" id="term-shell"><option value="">${t("Padrão do sistema")}</option></select></label>
+        <p class="hint">${t("Vale para os terminais novos. Os abertos continuam no shell em que nasceram.")}</p>
       </div>` : ""}
       <div class="field two">
-        <label><span class="label">Altura da linha</span>
+        <label><span class="label">${t("Altura da linha")}</span>
           <input type="number" min="1" max="2" step="0.01" data-key="ui:termLineHeight" value="${ui.termLineHeight}" /></label>
       </div>
       <div class="group-box">
-        ${toggle("ui:termThicken", "Traço mais grosso", "Letras um pouco mais pesadas, como o font-thicken do Ghostty.", ui.termThicken)}
-        ${toggle("ui:termCursorBlink", "Cursor piscando", "Desligado, o cursor fica fixo.", ui.termCursorBlink)}
+        ${toggle("ui:termThicken", t("Traço mais grosso"), t("Letras um pouco mais pesadas, como o font-thicken do Ghostty."), ui.termThicken)}
+        ${toggle("ui:termCursorBlink", t("Cursor piscando"), t("Desligado, o cursor fica fixo."), ui.termCursorBlink)}
       </div>
-      ${api.native ? `<div class="field"><div class="label">Primeiros passos</div>
-        <p class="hint" style="margin:0 0 8px">Ferramentas, conta, grupos, GitHub, navegador, celular e avisos, um passo de cada vez.</p>
-        <button class="btn" data-act="onboarding" style="align-self:flex-start">Refazer os primeiros passos</button></div>
-      <div class="field"><div class="label">Versão</div>
+      ${api.native ? `<div class="field"><div class="label">${t("Primeiros passos")}</div>
+        <p class="hint" style="margin:0 0 8px">${t("Ferramentas, conta, grupos, GitHub, navegador, celular e avisos, um passo de cada vez.")}</p>
+        <button class="btn" data-act="onboarding" style="align-self:flex-start">${t("Refazer os primeiros passos")}</button></div>
+      <div class="field"><div class="label">${t("Versão")}</div>
         <p class="hint" style="margin:0 0 8px" data-version>${esc(versionLine())}</p>
-        <button class="btn" data-act="update-check" style="align-self:flex-start">Procurar atualização</button></div>` : ""}`,
+        <button class="btn" data-act="update-check" style="align-self:flex-start">${t("Procurar atualização")}</button></div>` : ""}`,
     notify: `
-      <h3>Notificações</h3>
+      <h3>${t("Notificações")}</h3>
       <div class="group-box">
         ${EVENTS.map(([k, l, d]) => toggle(k, l, d, n[k])).join("")}
         <label class="row inline ${n.longCmd ? "" : "off"}" id="long-secs">
-          <span class="tl"><small>Considerar “longo” a partir de</small></span>
+          <span class="tl"><small>${t("Considerar “longo” a partir de")}</small></span>
           <input type="number" min="5" max="3600" step="5" data-key="longCmdSecs" value="${n.longCmdSecs}" /><small>s</small>
         </label>
       </div>
       <div class="group-box">
-        ${toggle("onlyUnfocused", "Só com o Coliseu em segundo plano", "Com a janela em foco, nenhuma notificação aparece.", n.onlyUnfocused)}
-        ${toggle("sound", "Som", "Toca o som de mensagem do sistema.", n.sound)}
+        ${toggle("onlyUnfocused", t("Só com o Coliseu em segundo plano"), t("Com a janela em foco, nenhuma notificação aparece."), n.onlyUnfocused)}
+        ${toggle("sound", t("Som"), t("Toca o som de mensagem do sistema."), n.sound)}
       </div>
       <div class="field">
-        <div class="label">Grupos notificados</div>
+        <div class="label">${t("Grupos notificados")}</div>
         <div class="groups-mute">
           ${groups
             .map(
@@ -236,71 +249,71 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
         </div>
       </div>
       <div class="group-box">
-        ${toggle("push", "Enviar também para o celular", "Os mesmos avisos chegam no celular, mesmo com o app fechado. Ative no próprio celular: home do app → Receber notificações.", n.push)}
-        <div id="push-devices" class="push-devices"><small>Carregando aparelhos…</small></div>
+        ${toggle("push", t("Enviar também para o celular"), t("Os mesmos avisos chegam no celular, mesmo com o app fechado. Ative no próprio celular: home do app → Receber notificações."), n.push)}
+        <div id="push-devices" class="push-devices"><small>${t("Carregando aparelhos…")}</small></div>
       </div>
-      <button class="btn" data-act="test">${icon("bell", 14)} Testar notificação</button>`,
+      <button class="btn" data-act="test">${icon("bell", 14)} ${t("Testar notificação")}</button>`,
     sidebar: `
-      <h3>Sidebar</h3>
+      <h3>${t("Sidebar")}</h3>
       <div class="group-box">
-        ${toggle("ui:showCodex", "Mostrar o Codex no rodapé", "Plano e uso (5h / semanal) do Codex abaixo da conta do Claude.", ui.showCodex)}
+        ${toggle("ui:showCodex", t("Mostrar o Codex no rodapé"), t("Plano e uso (5h / semanal) do Codex abaixo da conta do Claude."), ui.showCodex)}
       </div>
-      <p class="hint">Dica: arraste a borda direita da sidebar para mudar a largura; duplo clique volta ao padrão.</p>`,
+      <p class="hint">${t("Dica: arraste a borda direita da sidebar para mudar a largura; duplo clique volta ao padrão.")}</p>`,
     prs: `
-      <h3>Pull requests</h3>
+      <h3>${t("Pull requests")}</h3>
       <div class="group-box">
-        ${toggle("prs:enabled", "Acompanhar minhas PRs", "Mostra a tela de PRs (Ctrl+Shift+P) e o contador na sidebar.", settings.prs.enabled)}
+        ${toggle("prs:enabled", t("Acompanhar minhas PRs"), t("Mostra a tela de PRs (Ctrl+Shift+P) e o contador na sidebar."), settings.prs.enabled)}
       </div>
       <div class="field">
-        <div class="label">Notificações</div>
+        <div class="label">${t("Notificações")}</div>
         <div class="group-box">
-          ${toggle("prs:notify", "Notificar mudanças nas PRs", "Interruptor geral — os itens abaixo escolhem o quê.", settings.prs.notify)}
+          ${toggle("prs:notify", t("Notificar mudanças nas PRs"), t("Interruptor geral — os itens abaixo escolhem o quê."), settings.prs.notify)}
         </div>
         <div class="group-box ${settings.prs.notify ? "" : "off"}" id="pr-events">
           ${PR_EVENTS.map(([k, l, d]) => toggle(`prev:${k}`, l, d, settings.prs.events[k])).join("")}
         </div>
         <div class="group-box ${settings.prs.notify ? "" : "off"}" id="pr-events-2">
-          ${toggle("prs:notifyFocused", "Avisar mesmo com o Coliseu em foco", "Por padrão segue a regra geral (só em segundo plano).", settings.prs.notifyFocused)}
+          ${toggle("prs:notifyFocused", t("Avisar mesmo com o Coliseu em foco"), t("Por padrão segue a regra geral (só em segundo plano)."), settings.prs.notifyFocused)}
         </div>
       </div>
-      <div class="field"><div class="label">Conta do GitHub</div><p class="hint" id="gh-who">Verificando o <code>gh</code>…</p></div>
-      <label><span class="label">Organizações (opcional, separadas por vírgula)</span>
-        <input data-key="prs:orgs" value="${esc(settings.prs.orgs.join(", "))}" placeholder="vazio = todas" /></label>
-      <label><span class="label">Logins (opcional, separados por vírgula)</span>
-        <input data-key="prs:logins" value="${esc(settings.prs.logins.join(", "))}" placeholder="vazio = a conta logada no gh" /></label>
-      <label style="width: 220px"><span class="label">Atualizar a cada (minutos)</span>
+      <div class="field"><div class="label">${t("Conta do GitHub")}</div><p class="hint" id="gh-who">${t("Verificando o <code>gh</code>…")}</p></div>
+      <label><span class="label">${t("Organizações (opcional, separadas por vírgula)")}</span>
+        <input data-key="prs:orgs" value="${esc(settings.prs.orgs.join(", "))}" placeholder="${t("vazio = todas")}" /></label>
+      <label><span class="label">${t("Logins (opcional, separados por vírgula)")}</span>
+        <input data-key="prs:logins" value="${esc(settings.prs.logins.join(", "))}" placeholder="${t("vazio = a conta logada no gh")}" /></label>
+      <label style="width: 220px"><span class="label">${t("Atualizar a cada (minutos)")}</span>
         <input type="number" min="1" max="120" data-key="prs:intervalMin" value="${settings.prs.intervalMin}" /></label>
-      <p class="hint">Usa o <code>gh</code> CLI com a conta logada nele. Busca as suas PRs abertas; com organizações, só nelas. Mais de uma conta do GitHub? Informe os logins.</p>`,
+      <p class="hint">${t("Usa o <code>gh</code> CLI com a conta logada nele. Busca as suas PRs abertas; com organizações, só nelas. Mais de uma conta do GitHub? Informe os logins.")}</p>`,
     browser: `
-      <h3>Navegador</h3>
-      <p class="hint" style="margin:0">O Claude usa o seu Chrome (o de sempre, logado) para testar fluxos, preencher e investigar o console e a rede. O caminho principal é o <b>Chrome DevTools</b>, que funciona com qualquer conta do Claude.</p>
-      <div id="nav-box"><div class="hint">verificando…</div></div>`,
+      <h3>${t("Navegador")}</h3>
+      <p class="hint" style="margin:0">${t("O Claude usa o seu Chrome (o de sempre, logado) para testar fluxos, preencher e investigar o console e a rede. O caminho principal é o <b>Chrome DevTools</b>, que funciona com qualquer conta do Claude.")}</p>
+      <div id="nav-box"><div class="hint">${t("verificando…")}</div></div>`,
     remote: `
-      <h3>Acesso remoto</h3>
-      <p class="hint" style="margin:0">Abra o Coliseu no navegador do celular pela sua rede Tailscale: mesma sidebar, mesmos terminais.</p>
-      <div id="remote-box"><div class="hint">carregando…</div></div>`,
+      <h3>${t("Acesso remoto")}</h3>
+      <p class="hint" style="margin:0">${t("Abra o Coliseu no navegador do celular pela sua rede Tailscale: mesma sidebar, mesmos terminais.")}</p>
+      <div id="remote-box"><div class="hint">${t("carregando…")}</div></div>`,
   });
 
   const NAV: [Tab, string, Parameters<typeof icon>[0]][] = [
-    ["look", "Aparência", "palette"],
-    ["notify", "Notificações", "bell"],
-    ["sidebar", "Sidebar", "panel"],
-    ["prs", "Pull requests", "pr"],
+    ["look", t("Aparência"), "palette"],
+    ["notify", t("Notificações"), "bell"],
+    ["sidebar", t("Sidebar"), "panel"],
+    ["prs", t("Pull requests"), "pr"],
     ...(api.native
       ? ([
-          ["browser", "Navegador", "globe"],
-          ["remote", "Acesso remoto", "phone"],
+          ["browser", t("Navegador"), "globe"],
+          ["remote", t("Acesso remoto"), "phone"],
         ] as [Tab, string, Parameters<typeof icon>[0]][])
       : []),
   ];
 
   root.innerHTML = `<div class="backdrop"><div class="modal settings" tabindex="-1">
     <nav class="snav">
-      <div class="snav-title">Configurações</div>
+      <div class="snav-title">${t("Configurações")}</div>
       ${NAV.map(([id, label, ic]) => `<button data-tab="${id}" class="${lastTab === id ? "on" : ""}">${icon(ic, 15)}<span>${label}</span></button>`).join("")}
     </nav>
     <div class="spage">
-      <button class="icon-btn close" data-act="close" title="Fechar (Esc)">${icon("x", 16)}</button>
+      <button class="icon-btn close" data-act="close" title="${t("Fechar (Esc)")}">${icon("x", 16)}</button>
       <div class="spage-body">${pages()[lastTab]}</div>
     </div>
   </div></div>`;
@@ -331,6 +344,11 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
       m.querySelector<HTMLElement>("#font-custom")?.toggleAttribute("hidden", el.value !== "custom");
     } else if (key === "ui:termFontCustom") {
       ui.termFontCustom = el.value.trim();
+    } else if (key === "ui:lang") {
+      setLangPref(el.value as LangPref);
+      root.innerHTML = "";
+      openSettings(groups, onClose, onChange);
+      return;
     } else if (key === "ui:termShell") {
       ui.termShell = el.value;
     } else if (key === "prs:orgs" || key === "prs:logins") {
@@ -354,8 +372,8 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
     onChange();
   });
   m.addEventListener("click", (e) => {
-    const t = e.target as HTMLElement;
-    const tab = t.closest<HTMLElement>("[data-tab]")?.dataset.tab as Tab | undefined;
+    const tgt = e.target as HTMLElement;
+    const tab = tgt.closest<HTMLElement>("[data-tab]")?.dataset.tab as Tab | undefined;
     if (tab) {
       lastTab = tab;
       pararNavegador();
@@ -368,7 +386,7 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
       m.querySelectorAll(".snav [data-tab]").forEach((b) => b.classList.toggle("on", (b as HTMLElement).dataset.tab === tab));
       return;
     }
-    const pick = t.closest<HTMLElement>("[data-theme-pick]")?.dataset.themePick as ThemeId | undefined;
+    const pick = tgt.closest<HTMLElement>("[data-theme-pick]")?.dataset.themePick as ThemeId | undefined;
     if (pick) {
       ui.theme = pick;
       m.querySelectorAll(".theme-card").forEach((c) => c.classList.toggle("on", (c as HTMLElement).dataset.themePick === pick));
@@ -376,37 +394,37 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
       onChange();
       return;
     }
-    const act = t.closest<HTMLElement>("[data-act]")?.dataset.act;
+    const act = tgt.closest<HTMLElement>("[data-act]")?.dataset.act;
     if (act === "close") close();
     if (act === "update-check") {
-      const b = t.closest<HTMLButtonElement>("[data-act]")!;
+      const b = tgt.closest<HTMLButtonElement>("[data-act]")!;
       const hint = m.querySelector<HTMLElement>("[data-version]");
       b.disabled = true;
-      b.textContent = "Procurando…";
+      b.textContent = t("Procurando…");
       void checkForUpdate(true).then((i) => {
         b.disabled = false;
-        b.textContent = "Procurar atualização";
+        b.textContent = t("Procurar atualização");
         if (!hint) return;
-        if (!i) hint.textContent = "Não deu para conferir agora.";
-        else if (i.latest) hint.textContent = `${versionLine()} Há versão nova (veja o aviso no canto).`;
-        else hint.textContent = i.supported ? `${versionLine()} Você está na versão mais recente.` : versionLine();
+        if (!i) hint.textContent = t("Não deu para conferir agora.");
+        else if (i.latest) hint.textContent = `${versionLine()} ${t("Há versão nova (veja o aviso no canto).")}`;
+        else hint.textContent = i.supported ? `${versionLine()} ${t("Você está na versão mais recente.")}` : versionLine();
       });
     }
     if (act === "nav-check") void loadNavegador(m);
     if (act === "nav-depuracao") void api.navegadorAbrirDepuracao().catch((err) => navErro(m, String(err)));
-    if (act === "nav-copiar") void api.clipboardWrite(t.closest<HTMLElement>("[data-cmd]")!.dataset.cmd!);
+    if (act === "nav-copiar") void api.clipboardWrite(tgt.closest<HTMLElement>("[data-cmd]")!.dataset.cmd!);
     if (act === "nav-baixar") api.openUrl("https://www.google.com/chrome/");
     if (act === "nav-mcp") {
-      const b = t.closest<HTMLButtonElement>("[data-act]")!;
+      const b = tgt.closest<HTMLButtonElement>("[data-act]")!;
       b.disabled = true;
-      b.textContent = "Ligando…";
+      b.textContent = t("Ligando…");
       void api
         .navegadorMcpAdd()
         .then(() => loadNavegador(m))
         .catch((err) => {
           navErro(m, String(err));
           b.disabled = false;
-          b.textContent = "Ligar";
+          b.textContent = t("Ligar");
         });
     }
     if (act === "onboarding") {
@@ -414,8 +432,8 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
       window.dispatchEvent(new Event("coliseu:onboarding"));
     }
     // Teste: desktop e, se ligado, também os celulares (mesmo com a janela em foco).
-    if (act === "test") api.notify("Coliseu", "Notificações funcionando ✔", undefined, n.sound, n.push);
-    const dev = t.closest<HTMLElement>("[data-push]");
+    if (act === "test") api.notify("Coliseu", t("Notificações funcionando ✔"), undefined, n.sound, n.push);
+    const dev = tgt.closest<HTMLElement>("[data-push]");
     if (dev) void pushDeviceAction(m, dev.dataset.push!, dev.dataset.endpoint!);
   });
   m.onkeydown = (e) => {
@@ -442,14 +460,14 @@ async function loadPushDevices(m: HTMLElement) {
     box.innerHTML = list.length
       ? list
           .map(
-            (d) => `<div class="push-dev"><span>${icon("phone", 14)} ${esc(d.label)} <small>desde ${new Date(d.createdAt).toLocaleDateString("pt-BR")}</small></span>
-              <span><button class="btn sm" data-push="test" data-endpoint="${esc(d.endpoint)}">Testar</button>
-              <button class="btn sm danger" data-push="remove" data-endpoint="${esc(d.endpoint)}">Remover</button></span></div>`,
+            (d) => `<div class="push-dev"><span>${icon("phone", 14)} ${esc(d.label)} <small>${t("desde {date}", { date: new Date(d.createdAt).toLocaleDateString(locale()) })}</small></span>
+              <span><button class="btn sm" data-push="test" data-endpoint="${esc(d.endpoint)}">${t("Testar")}</button>
+              <button class="btn sm danger" data-push="remove" data-endpoint="${esc(d.endpoint)}">${t("Remover")}</button></span></div>`,
           )
           .join("")
-      : `<small>Nenhum celular inscrito ainda.</small>`;
+      : `<small>${t("Nenhum celular inscrito ainda.")}</small>`;
   } catch (e) {
-    box.innerHTML = `<small>Não deu para listar os aparelhos: ${esc(String(e))}</small>`;
+    box.innerHTML = `<small>${t("Não deu para listar os aparelhos: {error}", { error: esc(String(e)) })}</small>`;
   }
 }
 
@@ -470,7 +488,7 @@ async function loadShells(m: HTMLElement) {
   const list = await api.shellsList().catch(() => [] as string[]);
   const cur = settings.ui.termShell;
   const opts = cur && !list.includes(cur) ? [...list, cur] : list;
-  sel.innerHTML = `<option value="">Padrão do sistema</option>${opts
+  sel.innerHTML = `<option value="">${t("Padrão do sistema")}</option>${opts
     .map((s) => `<option value="${esc(s)}" ${s === cur ? "selected" : ""}>${esc(s.split("/").pop() ?? s)} (${esc(s)})</option>`)
     .join("")}`;
 }
@@ -480,8 +498,8 @@ async function loadGhUser(m: HTMLElement) {
   const el = m.querySelector("#gh-who");
   if (!el) return;
   el.innerHTML = who
-    ? `Conectado como <b>@${esc(who)}</b> (a conta logada no <code>gh</code>).`
-    : `O <code>gh</code> não está instalado ou não tem login. Rode <code>gh auth login</code> no terminal, ou informe seus logins abaixo.`;
+    ? t("Conectado como <b>@{login}</b> (a conta logada no <code>gh</code>).", { login: esc(who) })
+    : t("O <code>gh</code> não está instalado ou não tem login. Rode <code>gh auth login</code> no terminal, ou informe seus logins abaixo.");
 }
 
 // ---------- Navegador (docs/NAVEGADOR_SPEC.md) ----------
@@ -510,47 +528,47 @@ async function loadNavegador(m: HTMLElement) {
   const box = m.querySelector<HTMLElement>("#nav-box");
   if (!box) return;
   if (!c) {
-    box.innerHTML = `<p class="hint">Não deu para verificar agora.</p>`;
+    box.innerHTML = `<p class="hint">${t("Não deu para verificar agora.")}</p>`;
     return;
   }
   const atualizar = "sudo apt install --only-upgrade google-chrome-stable";
   const copiar = (cmd: string) =>
-    `<span class="navc-cmd" data-cmd="${esc(cmd)}"><code>${esc(cmd)}</code><button class="btn sm" data-act="nav-copiar">Copiar</button></span>`;
+    `<span class="navc-cmd" data-cmd="${esc(cmd)}"><code>${esc(cmd)}</code><button class="btn sm" data-act="nav-copiar">${t("Copiar")}</button></span>`;
   const pronto = c.versaoOk && c.depuracao && c.mcp && c.mcpAuto && c.node;
   box.innerHTML = `
     <div class="field">
-      <div class="label">Chrome DevTools ${pronto ? `<span class="rs on">${icon("check", 13)} Pronto</span>` : ""}</div>
+      <div class="label">Chrome DevTools ${pronto ? `<span class="rs on">${icon("check", 13)} ${t("Pronto")}</span>` : ""}</div>
       <div class="group-box navc-list">
         ${navItem(
           c.versaoOk,
-          "Chrome 144 ou mais novo",
-          c.versao ? esc(c.versao) : "Chrome não encontrado.",
-          c.chrome ? copiar(atualizar) : `<button class="btn sm" data-act="nav-baixar">Baixar o Chrome</button>`,
+          t("Chrome 144 ou mais novo"),
+          c.versao ? esc(c.versao) : t("Chrome não encontrado."),
+          c.chrome ? copiar(atualizar) : `<button class="btn sm" data-act="nav-baixar">${t("Baixar o Chrome")}</button>`,
         )}
         ${navItem(
           c.depuracao,
-          "Depuração remota ligada",
-          c.aberto ? "No Chrome, ligue <b>Allow remote debugging</b>. É o que deixa o Claude usar o Chrome já aberto." : "Abra o Chrome primeiro.",
-          c.aberto ? `<button class="btn sm" data-act="nav-depuracao">Abrir no Chrome</button>` : "",
+          t("Depuração remota ligada"),
+          c.aberto ? t("No Chrome, ligue <b>Allow remote debugging</b>. É o que deixa o Claude usar o Chrome já aberto.") : t("Abra o Chrome primeiro."),
+          c.aberto ? `<button class="btn sm" data-act="nav-depuracao">${t("Abrir no Chrome")}</button>` : "",
         )}
-        ${navItem(c.node, "Node.js", c.node ? "Encontrado." : "Necessário para rodar o DevTools (npx). Veja os Primeiros passos.")}
+        ${navItem(c.node, "Node.js", c.node ? t("Encontrado.") : t("Necessário para rodar o DevTools (npx). Veja os Primeiros passos."))}
         ${navItem(
           c.mcp && c.mcpAuto,
-          "Ligado no Claude Code",
+          t("Ligado no Claude Code"),
           c.mcp && !c.mcpAuto
-            ? "Está sem <code>--autoConnect</code>: o Claude abre um Chrome separado, sem os seus logins."
-            : "Vale para todas as contas do Claude. As sessões novas já enxergam.",
-          c.mcp ? copiar(c.comando) : `<button class="btn sm primary" data-act="nav-mcp">Ligar</button>`,
+            ? t("Está sem <code>--autoConnect</code>: o Claude abre um Chrome separado, sem os seus logins.")
+            : t("Vale para todas as contas do Claude. As sessões novas já enxergam."),
+          c.mcp ? copiar(c.comando) : `<button class="btn sm primary" data-act="nav-mcp">${t("Ligar")}</button>`,
         )}
       </div>
       <p class="hint" id="nav-erro"></p>
-      <button class="btn" data-act="nav-check" style="align-self:flex-start">Verificar de novo</button>
+      <button class="btn" data-act="nav-check" style="align-self:flex-start">${t("Verificar de novo")}</button>
     </div>
     <div class="field">
-      <div class="label">Extensão Claude in Chrome (opcional)</div>
-      <p class="hint" style="margin:0">${c.extensao ? (c.conector ? "Instalada e ligada ao Claude Code." : "Instalada. Rode <code>/chrome</code> num <code>claude</code> para ligar.") : "Não instalada. O DevTools já faz o mesmo."}
-        Ela só conecta quando está logada na <b>mesma conta</b> do <code>claude</code> do terminal.</p>
-      <p class="hint navc-hint" style="margin:0">Quando o Claude está mexendo no navegador, o terminal mostra <span class="nav-on via-devtools">${icon("globe", 12)}</span> (DevTools) ou <span class="nav-on via-extensao">${icon("globe", 12)}</span> (extensão).</p>
+      <div class="label">${t("Extensão Claude in Chrome (opcional)")}</div>
+      <p class="hint" style="margin:0">${c.extensao ? (c.conector ? t("Instalada e ligada ao Claude Code.") : t("Instalada. Rode <code>/chrome</code> num <code>claude</code> para ligar.")) : t("Não instalada. O DevTools já faz o mesmo.")}
+        ${t("Ela só conecta quando está logada na <b>mesma conta</b> do <code>claude</code> do terminal.")}</p>
+      <p class="hint navc-hint" style="margin:0">${t("Quando o Claude está mexendo no navegador, o terminal mostra {devtools} (DevTools) ou {extensao} (extensão).", { devtools: `<span class="nav-on via-devtools">${icon("globe", 12)}</span>`, extensao: `<span class="nav-on via-extensao">${icon("globe", 12)}</span>` })}</p>
     </div>`;
   // Enquanto falta algo que se resolve fora do app (Chrome, depuração), confere sozinho.
   pararNavegador();
@@ -569,19 +587,19 @@ function qrSvg(text: string) {
 function remoteHtml(st: RemoteStatus) {
   const phoneUrl = st.urls.find((u) => !u.includes("127.0.0.1"));
   const statusLine = st.running
-    ? `<span class="rs on">${icon("check", 13)} Ligado</span>`
+    ? `<span class="rs on">${icon("check", 13)} ${t("Ligado")}</span>`
     : st.enabled
-      ? `<span class="rs warn">Ligado, mas não está escutando</span>`
-      : `<span class="rs">Desligado</span>`;
+      ? `<span class="rs warn">${t("Ligado, mas não está escutando")}</span>`
+      : `<span class="rs">${t("Desligado")}</span>`;
   return `
     <div class="group-box">
       <label class="row toggle">
-        <span class="tl"><b>Permitir acesso pelo celular</b><small>Servidor só no IP do Tailscale (${esc(st.tailscaleIp ?? "não encontrado")}) e em 127.0.0.1.</small></span>
+        <span class="tl"><b>${t("Permitir acesso pelo celular")}</b><small>${t("Servidor só no IP do Tailscale ({ip}) e em 127.0.0.1.", { ip: esc(st.tailscaleIp ?? t("não encontrado")) })}</small></span>
         <input type="checkbox" data-remote="toggle" ${st.enabled ? "checked" : ""} />
         <span class="sw"></span>
       </label>
       <div class="row inline">
-        <span class="tl"><small>Porta</small></span>
+        <span class="tl"><small>${t("Porta")}</small></span>
         <input type="number" min="1024" max="65535" data-remote="port" value="${st.port}" />
         ${statusLine}
       </div>
@@ -592,20 +610,20 @@ function remoteHtml(st: RemoteStatus) {
         ? `<div class="remote-share">
             <div class="qr">${qrSvg(phoneUrl)}</div>
             <div class="remote-info">
-              <b>No celular</b>
+              <b>${t("No celular")}</b>
               <ol>
-                <li>Abra o app do <b>Tailscale</b> e conecte.</li>
-                <li>Escaneie o QR code com a câmera (ou abra o link abaixo).</li>
-                <li>No navegador: menu → <b>Adicionar à tela inicial</b>, para abrir como app.</li>
+                <li>${t("Abra o app do <b>Tailscale</b> e conecte.")}</li>
+                <li>${t("Escaneie o QR code com a câmera (ou abra o link abaixo).")}</li>
+                <li>${t("No navegador: menu → <b>Adicionar à tela inicial</b>, para abrir como app.")}</li>
               </ol>
               <div class="url-row"><code>${esc(phoneUrl.replace(/t=.*/, "t=•••"))}</code>
-                <button class="btn sm" data-remote="copy" data-url="${esc(phoneUrl)}">${icon("copy", 13)} Copiar link</button></div>
+                <button class="btn sm" data-remote="copy" data-url="${esc(phoneUrl)}">${icon("copy", 13)} ${t("Copiar link")}</button></div>
             </div>
           </div>
           <div class="group-box">
             <div class="row inline">
-              <span class="tl"><b>Token de acesso</b><small>Gerar um novo invalida o link/QR atual e desconecta celulares já logados.</small></span>
-              <button class="btn sm" data-remote="token">${icon("refresh", 13)} Gerar novo</button>
+              <span class="tl"><b>${t("Token de acesso")}</b><small>${t("Gerar um novo invalida o link/QR atual e desconecta celulares já logados.")}</small></span>
+              <button class="btn sm" data-remote="token">${icon("refresh", 13)} ${t("Gerar novo")}</button>
             </div>
           </div>`
         : ""
@@ -633,10 +651,10 @@ async function loadRemote(m: HTMLElement) {
   box.addEventListener("click", async (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-remote]");
     if (!b) return;
-    if (b.dataset.remote === "token" && confirm("Gerar um novo token? O link/QR atual para de funcionar.")) show(await api.remoteNewToken());
+    if (b.dataset.remote === "token" && confirm(t("Gerar um novo token? O link/QR atual para de funcionar."))) show(await api.remoteNewToken());
     if (b.dataset.remote === "copy") {
       await api.clipboardWrite(b.dataset.url!);
-      b.innerHTML = `${icon("check", 13)} Copiado`;
+      b.innerHTML = `${icon("check", 13)} ${t("Copiado")}`;
     }
   });
 }

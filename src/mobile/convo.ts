@@ -6,27 +6,28 @@ import "./convo.css";
 import { icon } from "../icons";
 import { CHAT_MODES } from "../chat";
 import { contextLevel } from "../labels";
+import { localized, t } from "../i18n";
 import { goHome, sheet, type AgentState, type AppHost, type ConvoBar, type SheetOption } from "./shell";
 
 /** Palavra do estado embaixo do título. */
-const STATE_WORD: Record<AgentState, string> = {
-  busy: "trabalhando",
-  waiting: "aguardando você",
-  idle: "parado",
-  done: "concluído",
-  none: "terminal",
-};
+const STATE_WORD: Record<AgentState, string> = localized(() => ({
+  busy: t("trabalhando"),
+  waiting: t("aguardando você"),
+  idle: t("parado"),
+  done: t("concluído"),
+  none: t("terminal"),
+}));
 
 export function createConvoBar(host: AppHost): ConvoBar {
   const el = document.createElement("header");
   el.className = "app-cbar";
   el.innerHTML = `
-    <button class="app-round" data-act="back" aria-label="Voltar">${icon("chevronLeft", 22)}</button>
+    <button class="app-round" data-act="back" aria-label="${t("Voltar")}">${icon("chevronLeft", 22)}</button>
     <div class="ttl">
       <b></b>
       <small><i class="gd"></i><span class="grp"></span><span class="st"></span></small>
     </div>
-    <button class="app-round" data-act="more" aria-label="Mais opções" aria-haspopup="dialog">${icon("more", 22)}</button>`;
+    <button class="app-round" data-act="more" aria-label="${t("Mais opções")}" aria-haspopup="dialog">${icon("more", 22)}</button>`;
   const titleEl = el.querySelector<HTMLElement>(".ttl b")!;
   const dotEl = el.querySelector<HTMLElement>(".ttl .gd")!;
   const groupEl = el.querySelector<HTMLElement>(".ttl .grp")!;
@@ -39,11 +40,11 @@ export function createConvoBar(host: AppHost): ConvoBar {
 
   function update(tid: string) {
     current = tid;
-    const t = host.terminals().find((x) => x.id === tid);
-    if (!t) return;
+    const term = host.terminals().find((x) => x.id === tid);
+    if (!term) return;
     const chat = host.isChat(tid);
     if (chat) wasChat.add(tid);
-    const g = host.groups().find((x) => x.id === t.groupId);
+    const g = host.groups().find((x) => x.id === term.groupId);
     titleEl.textContent = host.title(tid);
     dotEl.style.background = g?.color ?? "var(--app-label-3)";
     dotEl.hidden = !g;
@@ -51,7 +52,7 @@ export function createConvoBar(host: AppHost): ConvoBar {
 
     const st = host.state(tid); // já considera o estado do chat
     const ctx = host.status(tid)?.claude?.context;
-    const pct = ctx ? ` · ${contextLevel(ctx).pct}% contexto` : "";
+    const pct = ctx ? ` · ${t("{pct}% contexto", { pct: contextLevel(ctx).pct })}` : "";
     stateEl.textContent = `${g ? " · " : ""}${STATE_WORD[st]}${pct}`;
     stateEl.className = `st s-${st}`;
   }
@@ -64,30 +65,30 @@ export function createConvoBar(host: AppHost): ConvoBar {
       label: v === cs.mode ? `✓ ${l}` : l,
       run: () => (v === cs.mode ? undefined : host.setChatMode(tid, v)),
     }));
-    void sheet("Modo de permissão", opts);
+    void sheet(t("Modo de permissão"), opts);
   }
 
   function moreSheet(tid: string) {
     const chat = host.isChat(tid);
     const opts: SheetOption[] = [
       {
-        label: chat ? "Ver como terminal" : wasChat.has(tid) ? "Voltar para o chat" : "Abrir como chat",
+        label: chat ? t("Ver como terminal") : wasChat.has(tid) ? t("Voltar para o chat") : t("Abrir como chat"),
         run: async () => {
           await host.toggleChat(tid);
           if (current === tid) update(tid);
         },
       },
     ];
-    if (chat) opts.push({ label: "Modo de permissão", run: () => modeSheet(tid) });
+    if (chat) opts.push({ label: t("Modo de permissão"), run: () => modeSheet(tid) });
     opts.push(
       {
-        label: "Renomear",
+        label: t("Renomear"),
         run: async () => {
           await host.rename(tid);
           if (current === tid) update(tid);
         },
       },
-      { label: "Fechar terminal", danger: true, run: () => host.close(tid) },
+      { label: t("Fechar terminal"), danger: true, run: () => host.close(tid) },
     );
     void sheet(host.title(tid), opts);
   }

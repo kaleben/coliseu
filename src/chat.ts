@@ -6,15 +6,16 @@ import { icon } from "./icons";
 import { ansiHtml, diffHtml, diffStats, editOps, TaskBoard } from "./chatcards";
 import { esc } from "./labels";
 import { Dictation, dictationSupported } from "./voice";
+import { localized, t } from "./i18n";
 
 /** Modos de permissão do Claude Code (rótulos curtos para o seletor). */
-export const CHAT_MODES: [string, string, string][] = [
-  ["default", "Perguntar", "Pede aprovação para ações sensíveis"],
-  ["acceptEdits", "Aceitar edições", "Edita arquivos sem perguntar"],
-  ["plan", "Planejar", "Só analisa e propõe um plano"],
-  ["auto", "Auto", "Um classificador aprova ou bloqueia cada ação"],
-  ["bypassPermissions", "Sem aprovações", "Executa tudo sem perguntar"],
-];
+export const CHAT_MODES: [string, string, string][] = localized(() => [
+  ["default", t("Perguntar"), t("Pede aprovação para ações sensíveis")],
+  ["acceptEdits", t("Aceitar edições"), t("Edita arquivos sem perguntar")],
+  ["plan", t("Planejar"), t("Só analisa e propõe um plano")],
+  ["auto", t("Auto"), t("Um classificador aprova ou bloqueia cada ação")],
+  ["bypassPermissions", t("Sem aprovações"), t("Executa tudo sem perguntar")],
+]);
 
 /** Markdown do modelo → HTML sanitizado. */
 function md(text: string) {
@@ -50,15 +51,15 @@ function toolSummary(name: string, input: Record<string, unknown> = {}, cwd = ""
     case "Task":
       return short([str("subagent_type"), str("description")].filter(Boolean).join(" · "));
     case "TodoWrite":
-      return "lista de tarefas";
+      return t("lista de tarefas");
     case "TaskCreate":
       return short(str("subject"));
     case "TaskUpdate":
-      return `#${String(input.taskId ?? "")} → ${str("status") || "atualizada"}`;
+      return `#${String(input.taskId ?? "")} → ${str("status") || t("atualizada")}`;
     case "AskUserQuestion":
       return Array.isArray(input.questions) ? input.questions.map((q: { question?: string }) => q.question ?? "").join(" · ") : "";
     case "ExitPlanMode":
-      return "proposto para aprovação";
+      return t("proposto para aprovação");
     default:
       return short(JSON.stringify(input), 100);
   }
@@ -106,14 +107,14 @@ const isLaunchNotice = (t: string) => /^\s*Async agent launched/.test(t);
 /** Status do resultado estruturado que significam "lançado, ainda rodando". */
 const LAUNCHED = new Set(["async_launched", "remote_launched"]);
 
-const BG_BADGE = `<span class="steps bg">Em segundo plano · </span>`;
+const BG_BADGE = `<span class="steps bg">${t("Em segundo plano")} · </span>`;
 
 /** Saídas longas: corta para não pesar a tela (nunca usado em pedido de permissão). */
-const cut = (t: string) => (t.length > 6000 ? `${t.slice(0, 6000)}\n… (cortado)` : t);
+const cut = (tx: string) => (tx.length > 6000 ? `${tx.slice(0, 6000)}\n${t("… (cortado)")}` : tx);
 
 /** Comando do Bash para o pedido de permissão: sempre inteiro, sem corte (a caixa rola). */
 function bashCommand(c: unknown) {
-  if (c == null || c === "") return "(comando vazio)";
+  if (c == null || c === "") return t("(comando vazio)");
   return typeof c === "string" ? c : JSON.stringify(c);
 }
 
@@ -161,17 +162,17 @@ export class ChatView {
         <span class="chat-title">${icon("message", 15)} Chat</span>
         <span class="chat-cwd"></span>
         <span class="spacer"></span>
-        <select class="chat-mode-sel" title="Modo de permissão">${CHAT_MODES.map(([v, l, d]) => `<option value="${v}" title="${esc(d)}">${l}</option>`).join("")}</select>
-        <button class="btn sm" data-act="to-terminal" title="Voltar ao terminal (continua a mesma conversa)">${icon("terminal", 14)} Terminal</button>
+        <select class="chat-mode-sel" title="${t("Modo de permissão")}">${CHAT_MODES.map(([v, l, d]) => `<option value="${v}" title="${esc(d)}">${l}</option>`).join("")}</select>
+        <button class="btn sm" data-act="to-terminal" title="${t("Voltar ao terminal (continua a mesma conversa)")}">${icon("terminal", 14)} Terminal</button>
       </div>
       <div class="chat-list"></div>
       <details class="chat-tasks" hidden><summary></summary><ul></ul></details>
-      <div class="chat-busy" hidden><span class="dots"><i></i><i></i><i></i></span> Claude está trabalhando…</div>
-      <button class="chat-modechip" data-act="mode-chip" aria-label="Modo de permissão">${icon("shield", 13)}<span></span></button>
+      <div class="chat-busy" hidden><span class="dots"><i></i><i></i><i></i></span> ${t("Claude está trabalhando…")}</div>
+      <button class="chat-modechip" data-act="mode-chip" aria-label="${t("Modo de permissão")}">${icon("shield", 13)}<span></span></button>
       <div class="chat-composer">
-        <textarea rows="1" placeholder="Mensagem para o Claude…" enterkeyhint="send"></textarea>
-        <button class="icon chat-mic" data-act="mic" title="Ditar" hidden>${icon("mic", 17)}</button>
-        <button class="primary chat-send" data-act="send" title="Enviar">${icon("arrowUp", 16)}</button>
+        <textarea rows="1" placeholder="${t("Mensagem para o Claude…")}" enterkeyhint="send"></textarea>
+        <button class="icon chat-mic" data-act="mic" title="${t("Ditar")}" hidden>${icon("mic", 17)}</button>
+        <button class="primary chat-send" data-act="send" title="${t("Enviar")}">${icon("arrowUp", 16)}</button>
       </div>`;
     this.list = this.el.querySelector(".chat-list")!;
     this.input = this.el.querySelector("textarea")!;
@@ -188,7 +189,7 @@ export class ChatView {
         this.input,
         (on) => {
           mic.classList.toggle("rec", on);
-          mic.title = on ? "Parar ditado" : "Ditar";
+          mic.title = on ? t("Parar ditado") : t("Ditar");
         },
         (msg) => this.toast(msg),
       );
@@ -226,7 +227,7 @@ export class ChatView {
       const history = (await api.chatHistory(this.termId)) as { type: string; uuid?: string; message: { content: unknown } }[];
       for (const m of history) this.renderStored(m);
     } catch (e) {
-      this.system(`Não foi possível carregar o histórico: ${e}`);
+      this.system(t("Não foi possível carregar o histórico: {error}", { error: String(e) }));
     }
     for (const p of this.pendingReqs.values()) this.permissionCard(p);
     // Agora os eventos que chegaram durante o carregamento, sem repetir o que já veio do arquivo.
@@ -284,12 +285,12 @@ export class ChatView {
     if (this.state) this.state.busy = busy;
     this.busyEl.hidden = !busy;
     this.busyEl.lastChild!.textContent = this.pendingReqs.size
-      ? " Aguardando sua resposta…"
+      ? ` ${t("Aguardando sua resposta…")}`
       : this.initialized
-        ? " Claude está trabalhando…"
-        : " Iniciando sessão — a primeira mensagem demora um pouco…";
+        ? ` ${t("Claude está trabalhando…")}`
+        : ` ${t("Iniciando sessão — a primeira mensagem demora um pouco…")}`;
     this.sendBtn.dataset.act = busy ? "stop" : "send";
-    this.sendBtn.title = busy ? "Parar" : "Enviar";
+    this.sendBtn.title = busy ? t("Parar") : t("Enviar");
     this.sendBtn.innerHTML = busy ? icon("x", 16) : icon("arrowUp", 16);
     this.sendBtn.classList.toggle("stop", busy);
   }
@@ -340,7 +341,7 @@ export class ChatView {
       } else if (b.type === "thinking" && b.thinking?.trim()) {
         const d = document.createElement("details");
         d.className = "msg thinking";
-        d.innerHTML = `<summary>Raciocínio</summary><div class="md"></div>`;
+        d.innerHTML = `<summary>${t("Raciocínio")}</summary><div class="md"></div>`;
         d.querySelector(".md")!.innerHTML = md(b.thinking);
         this.add(d);
       } else if (b.type === "tool_use") {
@@ -352,7 +353,7 @@ export class ChatView {
   private toolLine(id: string, name: string, input: Record<string, unknown> = {}) {
     const d = document.createElement("details");
     d.className = "tool";
-    const label = name === "AskUserQuestion" ? "Pergunta" : name === "ExitPlanMode" ? "Plano" : name === "Task" ? "Agent" : name;
+    const label = name === "AskUserQuestion" ? t("Pergunta") : name === "ExitPlanMode" ? t("Plano") : name === "Task" ? "Agent" : name;
     const arg = esc(toolSummary(name, input, this.state?.cwd));
     let stat = "";
     let body = `<pre class="tout">…</pre>`;
@@ -369,7 +370,7 @@ export class ChatView {
       const { add, del } = diffStats(ops);
       stat =
         name === "Write"
-          ? `<span class="dstat">${add} ${add === 1 ? "linha" : "linhas"}</span>`
+          ? `<span class="dstat">${add === 1 ? t("{n} linha", { n: add }) : t("{n} linhas", { n: add })}</span>`
           : `<span class="dstat">${add ? `<b class="add">+${add}</b>` : ""}${del ? ` <b class="del">−${del}</b>` : ""}</span>`;
       body = `${diffHtml(ops)}<pre class="tout" hidden></pre>`;
     } else if (name === "Bash") {
@@ -379,7 +380,7 @@ export class ChatView {
       d.dataset.kind = "agent";
       d.classList.add("agent", "running");
       if (input.run_in_background) d.dataset.background = "1";
-      body = `<div class="agent-live">Iniciando…</div><div class="tres md"></div>`;
+      body = `<div class="agent-live">${t("Iniciando…")}</div><div class="tres md"></div>`;
     } else if (name === "ExitPlanMode" && typeof input.plan === "string") {
       // Plano: o texto fica guardado na conversa (o cartão de aprovação some depois).
       body = `<div class="tplan md">${md(input.plan)}</div>${body}`;
@@ -406,7 +407,7 @@ export class ChatView {
       if (launched) {
         d.dataset.background = "1";
         const live = d.querySelector(".agent-live");
-        if (live && !d.dataset.steps) live.textContent = "Em segundo plano…";
+        if (live && !d.dataset.steps) live.textContent = t("Em segundo plano…");
         else if (live && !live.querySelector(".bg")) live.insertAdjacentHTML("afterbegin", BG_BADGE);
         return;
       }
@@ -423,7 +424,7 @@ export class ChatView {
         this.finishTool(d, err);
         const report = agentId ? this.agentReportText(agentId) : undefined;
         if (report !== undefined) this.showReport(d, report, false);
-        else d.querySelector(".agent-live")?.replaceChildren("Aguardando o relatório…");
+        else d.querySelector(".agent-live")?.replaceChildren(t("Aguardando o relatório…"));
         return;
       }
     }
@@ -445,10 +446,10 @@ export class ChatView {
         this.showReport(d, text, !d.dataset.clean);
         return;
       case "bash":
-        if (out) out.innerHTML = ansiHtml(cut(text)) || "(sem saída)";
+        if (out) out.innerHTML = ansiHtml(cut(text)) || t("(sem saída)");
         return;
       default:
-        if (out) out.textContent = cut(text) || "(sem saída)";
+        if (out) out.textContent = cut(text) || t("(sem saída)");
     }
   }
 
@@ -510,7 +511,7 @@ export class ChatView {
     if (delivered !== undefined) return this.showReport(d, delivered, false);
     // O resumo ao vivo não substitui o relatório completo já mostrado (replay).
     if (d.dataset.reported && !full) return;
-    if (isReportPointer(text)) return void d.querySelector(".agent-live")?.replaceChildren("Aguardando o relatório…");
+    if (isReportPointer(text)) return void d.querySelector(".agent-live")?.replaceChildren(t("Aguardando o relatório…"));
     this.showReport(d, text);
     if (full) d.dataset.reported = "1";
   }
@@ -518,7 +519,7 @@ export class ChatView {
   /** `raw`: texto cru do resultado (pode ter o rodapé para o modelo). */
   private showReport(d: HTMLElement, text: string, raw = true) {
     d.querySelector(".agent-live")?.remove();
-    d.querySelector(".tres")!.innerHTML = md(cut(agentReport(text, raw)) || "(sem resposta)");
+    d.querySelector(".tres")!.innerHTML = md(cut(agentReport(text, raw)) || t("(sem resposta)"));
   }
 
   /** Mensagem de um subagente (parent_tool_use_id): atualiza o cartão do Agent. */
@@ -533,7 +534,7 @@ export class ChatView {
       const n = Number(d.dataset.steps ?? 0) + 1;
       d.dataset.steps = String(n);
       const bg = d.dataset.background ? BG_BADGE : "";
-      live.innerHTML = `${bg}<span class="tname">${esc(b.name)}</span> ${esc(toolSummary(b.name, b.input, this.state?.cwd))} <span class="steps">· ${n} ${n === 1 ? "ação" : "ações"}</span>`;
+      live.innerHTML = `${bg}<span class="tname">${esc(b.name)}</span> ${esc(toolSummary(b.name, b.input, this.state?.cwd))} <span class="steps">· ${n === 1 ? t("{n} ação", { n }) : t("{n} ações", { n })}</span>`;
     }
   }
 
@@ -546,7 +547,7 @@ export class ChatView {
     if (this.tasksEl.hidden) return;
     const cur = this.board.current;
     this.tasksEl.querySelector("summary")!.innerHTML =
-      `<span class="tk-count">${this.board.done}/${tasks.length}</span> ${esc(cur ? cur.activeForm || cur.subject : this.board.done === tasks.length ? "Tarefas concluídas" : "Tarefas")}`;
+      `<span class="tk-count">${this.board.done}/${tasks.length}</span> ${esc(cur ? cur.activeForm || cur.subject : this.board.done === tasks.length ? t("Tarefas concluídas") : t("Tarefas"))}`;
     this.tasksEl.querySelector("ul")!.innerHTML = tasks
       .map((t) => `<li class="tk ${esc(t.status)}"><span class="tk-mark">${t.status === "completed" ? "✓" : t.status === "in_progress" ? "▸" : "○"}</span>${esc(t.subject)}</li>`)
       .join("");
@@ -630,10 +631,10 @@ export class ChatView {
         this.el.querySelector(`.perm[data-req="${CSS.escape(e.requestId)}"]`)?.remove();
         break;
       case "error":
-        this.system(`Erro: ${e.error}`);
+        this.system(t("Erro: {error}", { error: e.error }));
         break;
       case "closed":
-        if (e.error) this.system(`Chat encerrado: ${e.error}`);
+        if (e.error) this.system(t("Chat encerrado: {error}", { error: e.error }));
         break;
     }
   }
@@ -669,12 +670,12 @@ export class ChatView {
       this.streaming = null;
       const secs = Math.round((msg.duration_ms ?? 0) / 1000);
       const label: Record<string, string> = {
-        success: `Concluído em ${secs}s`,
-        error_during_execution: "Interrompido",
-        error_max_turns: "Parou: limite de turnos",
-        error_max_budget_usd: "Parou: limite de custo",
+        success: t("Concluído em {secs}s", { secs }),
+        error_during_execution: t("Interrompido"),
+        error_max_turns: t("Parou: limite de turnos"),
+        error_max_budget_usd: t("Parou: limite de custo"),
       };
-      this.system(label[msg.subtype] ?? `Terminou: ${msg.subtype}`);
+      this.system(label[msg.subtype] ?? t("Terminou: {subtype}", { subtype: msg.subtype }));
       this.setBusy(false);
     }
   }
@@ -693,11 +694,11 @@ export class ChatView {
   }
 
   private toolPermHtml(p: ChatEvent) {
-    const title = p.title || `Claude quer usar ${p.displayName || p.toolName}`;
+    const title = p.title || t("Claude quer usar {tool}", { tool: p.displayName || p.toolName });
     const ops = editOps(p.toolName, p.input ?? {});
     // Bash: o comando inteiro, nunca só a descrição escrita pelo modelo.
     const detail = ops ? "" : p.toolName === "Bash" ? bashCommand(p.input?.command) : toolSummary(p.toolName, p.input, this.state?.cwd);
-    const overwrite = p.toolName === "Write" ? `<div class="perm-desc">Grava o arquivo inteiro: se ele já existe, o conteúdo atual é substituído por este.</div>` : "";
+    const overwrite = p.toolName === "Write" ? `<div class="perm-desc">${t("Grava o arquivo inteiro: se ele já existe, o conteúdo atual é substituído por este.")}</div>` : "";
     const file = ops ? toolSummary(p.toolName, p.input, this.state?.cwd) : "";
     return `
       <div class="perm-title">${icon("userCheck", 15)} ${esc(title)}</div>
@@ -705,29 +706,29 @@ export class ChatView {
       ${ops ? `<div class="perm-file">${esc(file)}</div>${overwrite}${diffHtml(ops)}` : ""}
       ${p.description && p.description !== p.input?.file_path && p.description !== file ? `<div class="perm-desc">${esc(p.description)}</div>` : ""}
       <div class="perm-actions">
-        <button class="primary" data-perm="allow">Permitir</button>
-        ${p.canAlways ? `<button data-perm="always" title="Não perguntar de novo para ações como esta neste projeto">Sempre permitir</button>` : ""}
-        <button class="danger" data-perm="deny">Negar…</button>
+        <button class="primary" data-perm="allow">${t("Permitir")}</button>
+        ${p.canAlways ? `<button data-perm="always" title="${t("Não perguntar de novo para ações como esta neste projeto")}">${t("Sempre permitir")}</button>` : ""}
+        <button class="danger" data-perm="deny">${t("Negar…")}</button>
       </div>
-      ${this.denyBox("O que o Claude deve fazer no lugar? (opcional)")}`;
+      ${this.denyBox(t("O que o Claude deve fazer no lugar? (opcional)"))}`;
   }
 
   private planHtml(p: ChatEvent) {
     const plan = typeof p.input?.plan === "string" ? p.input.plan : "";
     return `
-      <div class="perm-title">${icon("check", 15)} Plano pronto para aprovação</div>
+      <div class="perm-title">${icon("check", 15)} ${t("Plano pronto para aprovação")}</div>
       ${plan ? `<div class="perm-plan md">${md(plan)}</div>` : ""}
       <div class="perm-actions">
-        <button class="primary" data-perm="allow">Aprovar plano</button>
-        <button data-perm="deny">Continuar planejando…</button>
+        <button class="primary" data-perm="allow">${t("Aprovar plano")}</button>
+        <button data-perm="deny">${t("Continuar planejando…")}</button>
       </div>
-      ${this.denyBox("O que mudar no plano? (opcional)")}`;
+      ${this.denyBox(t("O que mudar no plano? (opcional)"))}`;
   }
 
   private denyBox(placeholder: string) {
     return `<div class="deny-box" hidden>
         <textarea rows="2" placeholder="${esc(placeholder)}"></textarea>
-        <div class="perm-actions"><button class="danger" data-perm="deny-send">Enviar</button><button data-perm="deny-cancel">Cancelar</button></div>
+        <div class="perm-actions"><button class="danger" data-perm="deny-send">${t("Enviar")}</button><button data-perm="deny-cancel">${t("Cancelar")}</button></div>
       </div>`;
   }
 
@@ -736,7 +737,7 @@ export class ChatView {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const qs: any[] = Array.isArray(p.input?.questions) ? p.input.questions : [];
     return `
-      <div class="perm-title">${icon("message", 15)} ${qs.length > 1 ? "O Claude tem algumas perguntas" : "O Claude tem uma pergunta"}</div>
+      <div class="perm-title">${icon("message", 15)} ${qs.length > 1 ? t("O Claude tem algumas perguntas") : t("O Claude tem uma pergunta")}</div>
       ${qs
         .map(
           (q, qi) => `<fieldset class="q" data-q="${qi}" data-multi="${q.multiSelect ? 1 : 0}">
@@ -746,16 +747,16 @@ export class ChatView {
               .map((o: any, oi: number) => `<button class="q-opt" data-opt="${oi}">
                   <b>${esc(o.label ?? "")}</b>${o.description ? `<small>${esc(o.description)}</small>` : ""}</button>`)
               .join("")}
-            <input class="q-other" placeholder="Outro (digite sua resposta)" />
-            ${q.multiSelect ? `<small class="q-hint">Pode escolher mais de uma.</small>` : ""}
+            <input class="q-other" placeholder="${t("Outro (digite sua resposta)")}" />
+            ${q.multiSelect ? `<small class="q-hint">${t("Pode escolher mais de uma.")}</small>` : ""}
           </fieldset>`,
         )
         .join("")}
       <div class="perm-actions">
-        <button class="primary" data-perm="answer">Enviar respostas</button>
-        <button data-perm="deny">Pular…</button>
+        <button class="primary" data-perm="answer">${t("Enviar respostas")}</button>
+        <button data-perm="deny">${t("Pular…")}</button>
       </div>
-      ${this.denyBox("Responder de outro jeito (opcional)")}`;
+      ${this.denyBox(t("Responder de outro jeito (opcional)"))}`;
   }
 
   /** Marca/desmarca opção de uma pergunta (única: troca; múltipla: alterna). */
@@ -778,7 +779,7 @@ export class ChatView {
       const picked = [...fs.querySelectorAll<HTMLElement>(".q-opt.on")].map((b) => q.options[Number(b.dataset.opt)]?.label).filter(Boolean);
       const values = other ? [...picked, other] : picked;
       if (!values.length) {
-        this.toast(`Responda: ${q.header || q.question}`);
+        this.toast(t("Responda: {question}", { question: q.header || q.question }));
         fs.querySelector<HTMLElement>(".q-opt")?.focus();
         return null;
       }
@@ -793,7 +794,7 @@ export class ChatView {
     const p = this.pendingReqs.get(req);
     if (!p) {
       // Sem o input original não dá para aprovar com segurança.
-      this.toast("Este pedido não está mais pendente.");
+      this.toast(t("Este pedido não está mais pendente."));
       card.remove();
       return;
     }
@@ -816,11 +817,11 @@ export class ChatView {
       const why = box?.querySelector("textarea")?.value.trim() ?? "";
       const base =
         p.toolName === "ExitPlanMode"
-          ? "O usuário quer continuar planejando antes de executar."
+          ? t("O usuário quer continuar planejando antes de executar.")
           : p.toolName === "AskUserQuestion"
-            ? "O usuário preferiu não responder às perguntas assim."
-            : "O usuário negou esta ação.";
-      result = { behavior: "deny", message: why ? `${base} Instrução do usuário: ${why}` : base };
+            ? t("O usuário preferiu não responder às perguntas assim.")
+            : t("O usuário negou esta ação.");
+      result = { behavior: "deny", message: why ? t("{base} Instrução do usuário: {why}", { base, why }) : base };
     } else if (choice === "answer") {
       const answers = this.collectAnswers(card, p);
       if (!answers) return;
@@ -837,7 +838,7 @@ export class ChatView {
     try {
       await api.chatRespond(this.termId, req, result);
     } catch (e) {
-      this.toast(`Falha ao responder: ${e}`);
+      this.toast(t("Falha ao responder: {error}", { error: String(e) }));
       card.querySelectorAll("button").forEach((b) => (b.disabled = false));
     }
   }
@@ -860,7 +861,7 @@ export class ChatView {
     try {
       await api.chatSend(this.termId, text);
     } catch (e) {
-      this.toast(`Não foi possível enviar: ${e}`);
+      this.toast(t("Não foi possível enviar: {error}", { error: String(e) }));
       this.input.value = text;
     }
   }

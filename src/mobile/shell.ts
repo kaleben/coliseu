@@ -6,6 +6,7 @@ import "./shell.css";
 import type { ChatState, Group, Terminal, TermStatus } from "../transport";
 import { icon, type IconName } from "../icons";
 import { esc as escHtml } from "../labels";
+import { t } from "../i18n";
 
 export type AgentState = "busy" | "waiting" | "idle" | "done" | "none";
 
@@ -88,7 +89,7 @@ export function initApp(h: AppHost) {
 
   homeEl = document.createElement("section");
   homeEl.id = "app-home";
-  homeEl.innerHTML = `<div class="app-scroll"></div><nav class="app-tabbar" aria-label="Seções"></nav>`;
+  homeEl.innerHTML = `<div class="app-scroll"></div><nav class="app-tabbar" aria-label="${t("Seções")}"></nav>`;
   document.body.appendChild(homeEl);
   scrollEl = $(".app-scroll", homeEl);
   tabbarEl = $(".app-tabbar", homeEl);
@@ -225,7 +226,7 @@ export function sheet(head: string, options: SheetOption[]): Promise<void> {
             `<button class="opt${o.danger ? " red" : ""}" data-i="${i}">${o.dot ? `<i class="gd" style="background:${o.dot}"></i>` : ""}<span></span></button>`,
         )
         .join("")}</div>
-      <button class="cancel">Cancelar</button>
+      <button class="cancel">${t("Cancelar")}</button>
     </div>`;
   if (head) $(".head", root).textContent = head;
   root.querySelectorAll<HTMLElement>(".opt").forEach((b) => (b.querySelector("span")!.textContent = options[Number(b.dataset.i)].label));
@@ -264,7 +265,7 @@ export function shortDur(ms: number) {
 /** Cabeçalho comum das abas: pílula de conexão + botão à direita + título grande. */
 export function pageHeader(title: string, action?: { icon: IconName; label: string; id: string }) {
   return `<div class="app-nav">
-      <span class="app-conn"><i></i><span class="on">Conectado ao desktop</span><span class="off">Sem conexão</span></span>
+      <span class="app-conn"><i></i><span class="on">${t("Conectado ao desktop")}</span><span class="off">${t("Sem conexão")}</span></span>
       ${action ? `<button class="app-round" data-act="${action.id}" aria-label="${escHtml(action.label)}">${icon(action.icon, 20)}</button>` : ""}
     </div>
     <h1 class="app-title">${escHtml(title)}</h1>`;

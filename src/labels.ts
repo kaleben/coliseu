@@ -1,4 +1,5 @@
 // Rótulos, listas e utilidades compartilhados entre o desktop (main.ts) e o app no celular.
+import { localized, t } from "./i18n";
 
 /** Texto → HTML seguro. */
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -7,13 +8,13 @@ export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 export const SHELLS = new Set(["bash", "zsh", "sh", "fish", "dash"]);
 
 /** Por que o Claude está esperando (campo waitingFor da sessão). */
-export const WAITING_LABEL: Record<string, string> = {
-  "input needed": "precisa de resposta",
-  "dialog open": "diálogo aberto",
-  "sandbox request": "pedido de permissão",
-  "worker request": "pedido de worker",
-  "goal proposal": "proposta de objetivo",
-};
+export const WAITING_LABEL: Record<string, string> = localized(() => ({
+  "input needed": t("precisa de resposta"),
+  "dialog open": t("diálogo aberto"),
+  "sandbox request": t("pedido de permissão"),
+  "worker request": t("pedido de worker"),
+  "goal proposal": t("proposta de objetivo"),
+}));
 
 /** "821k", "1M", "45k" */
 export function fmtTokens(n: number) {
