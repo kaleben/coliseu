@@ -1,6 +1,7 @@
 //! Navegador: deixa o Claude controlar o Chrome do usuário pelo Chrome DevTools
 //! MCP (caminho principal, independe da conta) e confere a extensão Claude in
 //! Chrome (opcional). Ver docs/NAVEGADOR_SPEC.md.
+use crate::i18n::{tr, trf};
 use crate::config::home;
 use serde::Serialize;
 use serde_json::Value;
@@ -127,7 +128,7 @@ pub fn check() -> Check {
 
 /// Abre a tela da depuração remota no Chrome já aberto (é onde se liga).
 pub fn abrir_depuracao() -> Result<(), String> {
-    let (bin, _, _) = chrome().ok_or("Chrome não encontrado")?;
+    let (bin, _, _) = chrome().ok_or_else(|| tr("Chrome não encontrado"))?;
     abrir_no_chrome(bin, "chrome://inspect/#remote-debugging")
 }
 
@@ -164,13 +165,13 @@ pub fn mcp_add() -> Result<(), String> {
     }
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".into());
     let o = crate::platform::output_timeout(Command::new(&shell).args(["-lic", &format!("{MCP_CMD} 2>&1")]), Duration::from_secs(60))
-        .ok_or("o claude não respondeu em 60 s")?;
+        .ok_or_else(|| tr("o claude não respondeu em 60 s"))?;
     if mcp().0 {
         return Ok(());
     }
     let saida = String::from_utf8_lossy(&o.stdout);
-    let ultima = saida.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("o claude não respondeu");
-    Err(format!("não deu para ligar: {ultima}"))
+    let ultima = saida.lines().rev().find(|l| !l.trim().is_empty()).map(str::to_owned).unwrap_or_else(|| tr("o claude não respondeu"));
+    Err(trf("não deu para ligar: {ultima}", &[("ultima", &ultima)]))
 }
 
 // ---------- o Claude está usando o navegador? ----------

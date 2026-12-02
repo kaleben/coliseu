@@ -7,6 +7,7 @@
 //!   digita `claude --resume <sessão>` no terminal. Se o chat cair por erro, a
 //!   sessão é retomada no terminal automaticamente.
 
+use crate::i18n::{tr, trf};
 use crate::{accounts, agents::ClaudeInfo, snapshot, tmux};
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -143,11 +144,11 @@ fn ensure_sidecar() -> Result<u64, String> {
             return Ok(s.epoch);
         }
     }
-    let node = node_path().ok_or("Node.js não encontrado (necessário para o modo chat)")?;
+    let node = node_path().ok_or_else(|| tr("Node.js não encontrado (necessário para o modo chat)"))?;
     let dir = sidecar_dir();
     let script = dir.join("agent.mjs");
     if !script.exists() {
-        return Err(format!("processo do chat não encontrado em {}", script.display()));
+        return Err(trf("processo do chat não encontrado em {path}", &[("path", &script.display())]));
     }
     let mut env = tmux::clean_env();
     if let Some(p) = login_path() {
@@ -164,9 +165,9 @@ fn ensure_sidecar() -> Result<u64, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
-        .map_err(|e| format!("não deu para iniciar o processo do chat: {e}"))?;
-    let stdout = child.stdout.take().ok_or("sem stdout do processo do chat")?;
-    let stdin = child.stdin.take().ok_or("sem stdin do processo do chat")?;
+        .map_err(|e| trf("não deu para iniciar o processo do chat: {e}", &[("e", &e)]))?;
+    let stdout = child.stdout.take().ok_or_else(|| tr("sem stdout do processo do chat"))?;
+    let stdin = child.stdin.take().ok_or_else(|| tr("sem stdin do processo do chat"))?;
     let epoch = EPOCH.fetch_add(1, Ordering::Relaxed) + 1;
     std::thread::spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
@@ -182,7 +183,7 @@ fn ensure_sidecar() -> Result<u64, String> {
         };
         for c in dead {
             let resumed = !c.closing && resume_in_terminal(&c);
-            emit(&json!({ "chatId": c.term_id, "ev": "closed", "error": "o processo do chat terminou", "resumedTerminal": resumed }));
+            emit(&json!({ "chatId": c.term_id, "ev": "closed", "error": tr("o processo do chat terminou"), "resumedTerminal": resumed }));
         }
     });
     *guard = Some(Sidecar { stdin, child, epoch });
@@ -192,7 +193,7 @@ fn ensure_sidecar() -> Result<u64, String> {
 fn send_op(op: Value) -> Result<u64, String> {
     let epoch = ensure_sidecar()?;
     let mut guard = SIDECAR.lock();
-    let s = guard.as_mut().ok_or("processo do chat indisponível")?;
+    let s = guard.as_mut().ok_or_else(|| tr("processo do chat indisponível"))?;
     let mut line = op.to_string();
     line.push('\n');
     s.stdin.write_all(line.as_bytes()).and_then(|_| s.stdin.flush()).map_err(|e| e.to_string())?;
@@ -280,8 +281,8 @@ fn exists(term_id: &str) -> bool {
 fn require_open(term_id: &str) -> Result<(), String> {
     match CHATS.lock().get(term_id) {
         Some(c) if c.ready => Ok(()),
-        Some(_) => Err("o chat ainda está abrindo — tente em instantes".into()),
-        None => Err("o chat não está aberto".into()),
+        Some(_) => Err(tr("o chat ainda está abrindo — tente em instantes")),
+        None => Err(tr("o chat não está aberto")),
     }
 }
 
@@ -398,11 +399,11 @@ pub fn open(term_id: &str) -> Result<ChatState, String> {
                 match CHATS.lock().get(term_id) {
                     Some(c) if c.ready => return Ok(c.clone()),
                     Some(_) => {}
-                    None => return Err("a abertura do chat falhou no outro aparelho".into()),
+                    None => return Err(tr("a abertura do chat falhou no outro aparelho")),
                 }
                 std::thread::sleep(Duration::from_millis(100));
             }
-            return Err("o chat está demorando para abrir — tente de novo".into());
+            return Err(tr("o chat está demorando para abrir — tente de novo"));
         }
         chats.insert(
             term_id.to_owned(),
@@ -432,17 +433,17 @@ pub fn open(term_id: &str) -> Result<ChatState, String> {
 fn open_reserved(term_id: &str) -> Result<ChatState, String> {
     let session = tmux::session_name(term_id);
     let panes = tmux::panes();
-    let pane = panes.get(&session).ok_or("terminal não encontrado")?;
+    let pane = panes.get(&session).ok_or_else(|| tr("terminal não encontrado"))?;
     let agent = crate::agents::scan_panes(&panes).remove(&session);
 
     let (resume, cwd, args, transcript) = match agent {
-        Some(a) if a.kind == "codex" => return Err("o modo chat ainda não funciona com o Codex".into()),
+        Some(a) if a.kind == "codex" => return Err(tr("o modo chat ainda não funciona com o Codex")),
         Some(a) if a.status == "busy" => {
-            return Err("o Claude está trabalhando neste terminal — espere terminar (ou interrompa) e tente de novo".into())
+            return Err(tr("o Claude está trabalhando neste terminal — espere terminar (ou interrompa) e tente de novo"))
         }
         // Parado, mas com comando em 2º plano: abrir o chat encerra o Claude e o comando junto.
         Some(a) if a.status == "shell" => {
-            return Err("há um comando do Claude rodando em segundo plano neste terminal — termine-o (ou espere) e tente de novo".into())
+            return Err(tr("há um comando do Claude rodando em segundo plano neste terminal — termine-o (ou espere) e tente de novo"))
         }
         Some(a) => {
             let args = snapshot::agent_args("claude", a.pid);
@@ -454,7 +455,7 @@ fn open_reserved(term_id: &str) -> Result<ChatState, String> {
                     std::thread::sleep(Duration::from_millis(100));
                 }
                 if process_alive(a.pid) {
-                    return Err("o Claude do terminal não encerrou a tempo".into());
+                    return Err(tr("o Claude do terminal não encerrou a tempo"));
                 }
             }
             // Sessão sem nenhuma mensagem: não há o que retomar, o chat começa uma nova.
@@ -474,7 +475,7 @@ fn open_reserved(term_id: &str) -> Result<ChatState, String> {
     }
     {
         let mut chats = CHATS.lock();
-        let c = chats.get_mut(term_id).ok_or("chat cancelado")?;
+        let c = chats.get_mut(term_id).ok_or_else(|| tr("chat cancelado"))?;
         c.session_id = resume.clone();
         c.mode = mode.clone().unwrap_or_else(|| "default".into());
         c.allow_bypass = allow_bypass;
@@ -496,7 +497,7 @@ fn open_reserved(term_id: &str) -> Result<ChatState, String> {
     })?;
     let state = {
         let mut chats = CHATS.lock();
-        let c = chats.get_mut(term_id).ok_or("chat cancelado")?;
+        let c = chats.get_mut(term_id).ok_or_else(|| tr("chat cancelado"))?;
         c.epoch = epoch;
         c.ready = true;
         c.clone()
@@ -560,7 +561,7 @@ pub fn close_to_terminal(term_id: &str) -> Result<(), String> {
         if let Some(c) = CHATS.lock().get_mut(term_id) {
             c.closing = false;
         }
-        return Err("o chat não fechou a tempo — tente de novo".into());
+        return Err(tr("o chat não fechou a tempo — tente de novo"));
     }
     resume_in_terminal(&c);
     emit(&json!({ "chatId": term_id, "ev": "closed", "error": null, "toTerminal": true }));
@@ -588,11 +589,11 @@ pub fn interrupt(term_id: &str) -> Result<(), String> {
 pub fn set_mode(term_id: &str, mode: &str) -> Result<(), String> {
     const MODES: &[&str] = &["default", "acceptEdits", "plan", "auto", "bypassPermissions", "dontAsk"];
     if !MODES.contains(&mode) {
-        return Err("modo inválido".into());
+        return Err(tr("modo inválido"));
     }
     require_open(term_id)?;
     if mode == "bypassPermissions" && !CHATS.lock().get(term_id).is_some_and(|c| c.allow_bypass) {
-        return Err("este chat não foi aberto com permissão para pular aprovações".into());
+        return Err(tr("este chat não foi aberto com permissão para pular aprovações"));
     }
     send_op(json!({ "op": "mode", "chatId": term_id, "mode": mode })).map(|_| ())
 }
@@ -613,7 +614,7 @@ pub fn history(term_id: &str) -> Result<Value, String> {
     }
     let v = rx.recv_timeout(Duration::from_secs(15)).map_err(|_| {
         WAITERS.lock().remove(&req);
-        "histórico demorou demais".to_owned()
+        tr("histórico demorou demais")
     })?;
     Ok(v["messages"].clone())
 }
@@ -623,8 +624,8 @@ pub fn claude_info(term_id: &str) -> Option<ClaudeInfo> {
     let c = CHATS.lock().get(term_id).cloned()?;
     let (status, waiting_for) = if !c.pending.is_empty() {
         let first = &c.pending[0];
-        let why = if first["toolName"] == "AskUserQuestion" { "pergunta do Claude" } else { "pedido de permissão" };
-        ("waiting", Some(why.to_owned()))
+        let why = if first["toolName"] == "AskUserQuestion" { tr("pergunta do Claude") } else { tr("pedido de permissão") };
+        ("waiting", Some(why))
     } else if c.busy {
         ("busy", None)
     } else {

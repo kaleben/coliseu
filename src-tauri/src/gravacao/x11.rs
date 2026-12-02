@@ -1,6 +1,7 @@
 //! Captura no X11: janela ativa e título, eventos XInput2 "raw" (cliques,
 //! teclas, scroll — de qualquer janela, sem root) e print do retângulo da
 //! janela ativa. Ver docs/GRAVACAO_SPEC.md.
+use crate::i18n::{tr, trf};
 use image::RgbImage;
 use x11rb::connection::Connection;
 use x11rb::protocol::xinput::{self, ConnectionExt as _};
@@ -46,9 +47,9 @@ fn err(e: impl std::fmt::Display) -> String {
 impl X11 {
     pub fn conectar() -> Result<Self, String> {
         if std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland") {
-            return Err("a gravação de etapas funciona só na sessão X11 (você está no Wayland)".into());
+            return Err(tr("a gravação de etapas funciona só na sessão X11 (você está no Wayland)"));
         }
-        let (conn, n) = x11rb::connect(None).map_err(|e| format!("sem acesso à tela (X11): {e}"))?;
+        let (conn, n) = x11rb::connect(None).map_err(|e| trf("sem acesso à tela (X11): {e}", &[("e", &e)]))?;
         let s = &conn.setup().roots[n];
         let (root, largura, altura) = (s.root, s.width_in_pixels, s.height_in_pixels);
         let atom = |nome: &str| -> Result<u32, String> {
@@ -71,7 +72,7 @@ impl X11 {
         x.conn
             .change_window_attributes(root, &ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE))
             .map_err(err)?;
-        x.conn.xinput_xi_query_version(2, 0).map_err(err)?.reply().map_err(|e| format!("XInput2 indisponível: {e}"))?;
+        x.conn.xinput_xi_query_version(2, 0).map_err(err)?.reply().map_err(|e| trf("XInput2 indisponível: {e}", &[("e", &e)]))?;
         x.conn
             .xinput_xi_select_events(
                 root,
@@ -127,7 +128,7 @@ impl X11 {
     /// Lê os eventos pendentes, sem esperar.
     pub fn sinais(&mut self) -> Result<Vec<Sinal>, String> {
         let mut out = vec![];
-        while let Some(ev) = self.conn.poll_for_event().map_err(|e| format!("conexão com a tela caiu: {e}"))? {
+        while let Some(ev) = self.conn.poll_for_event().map_err(|e| trf("conexão com a tela caiu: {e}", &[("e", &e)]))? {
             match ev {
                 Event::PropertyNotify(p) if p.window == self.root && p.atom == self.a_active => {
                     self.seguir_ativa();
@@ -183,7 +184,7 @@ impl X11 {
         let x1 = (x + wd).min(self.largura as i32);
         let y1 = (y + ht).min(self.altura as i32);
         if x1 - x0 < 16 || y1 - y0 < 16 {
-            return Err("área fora da tela".into());
+            return Err(tr("área fora da tela"));
         }
         let (wd, ht) = ((x1 - x0) as u32, (y1 - y0) as u32);
         let img = self
@@ -194,7 +195,7 @@ impl X11 {
             .map_err(err)?;
         // Tela de 24/32 bits: 4 bytes por pixel, em ordem BGRX.
         if img.data.len() < (wd * ht * 4) as usize {
-            return Err(format!("formato de tela não suportado ({} bits)", img.depth));
+            return Err(trf("formato de tela não suportado ({bits} bits)", &[("bits", &img.depth)]));
         }
         let mut rgb = RgbImage::new(wd, ht);
         for (i, p) in rgb.pixels_mut().enumerate() {

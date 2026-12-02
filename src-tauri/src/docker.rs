@@ -1,3 +1,4 @@
+use crate::i18n::{tr, trf};
 use crate::config::{self, Group};
 use serde::Serialize;
 use std::{process::Command, time::Duration};
@@ -76,7 +77,7 @@ fn group_for(workdir: &str, groups: &[Group]) -> Option<String> {
 pub fn list(groups: &[Group]) -> Docker {
     let Some(o) = crate::platform::output_timeout(docker().args(["ps", "-a", "--no-trunc", "--format", "{{json .}}"]), Duration::from_secs(8)) else {
         let installed = docker().arg("--version").output().is_ok();
-        return Docker { installed, error: installed.then(|| "o docker não respondeu".into()), ..Default::default() };
+        return Docker { installed, error: installed.then(|| tr("o docker não respondeu")), ..Default::default() };
     };
     if !o.status.success() {
         let err = String::from_utf8_lossy(&o.stderr).trim().to_owned();
@@ -108,10 +109,10 @@ pub fn list(groups: &[Group]) -> Docker {
 
 pub fn act(ids: &[String], verb: &str) -> Result<(), String> {
     if !VERBS.contains(&verb) {
-        return Err(format!("ação desconhecida: {verb}"));
+        return Err(trf("ação desconhecida: {verb}", &[("verb", &verb)]));
     }
     if ids.is_empty() || !ids.iter().all(|i| valid_id(i)) {
-        return Err("container inválido".into());
+        return Err(tr("container inválido"));
     }
     let mut cmd = docker();
     cmd.arg(verb);
@@ -119,7 +120,7 @@ pub fn act(ids: &[String], verb: &str) -> Result<(), String> {
         cmd.arg("-f");
     }
     cmd.args(ids);
-    let o = crate::platform::output_timeout(&mut cmd, Duration::from_secs(90)).ok_or("o docker demorou demais para responder")?;
+    let o = crate::platform::output_timeout(&mut cmd, Duration::from_secs(90)).ok_or_else(|| tr("o docker demorou demais para responder"))?;
     if o.status.success() {
         Ok(())
     } else {
@@ -129,7 +130,7 @@ pub fn act(ids: &[String], verb: &str) -> Result<(), String> {
 
 pub fn logs(id: &str, project: bool, tail: u32) -> Result<String, String> {
     if !valid_id(id) {
-        return Err("container inválido".into());
+        return Err(tr("container inválido"));
     }
     let script = if project {
         "docker compose -p \"$2\" logs --no-color --tail \"$1\" 2>&1"
@@ -140,7 +141,7 @@ pub fn logs(id: &str, project: bool, tail: u32) -> Result<String, String> {
         Command::new("sh").args(["-c", script, "sh", &tail.min(5000).to_string(), id]),
         Duration::from_secs(10),
     )
-    .ok_or("o docker demorou demais para responder")?;
+    .ok_or_else(|| tr("o docker demorou demais para responder"))?;
     Ok(crate::procs::strip_ansi(&String::from_utf8_lossy(&o.stdout)))
 }
 
@@ -151,6 +152,6 @@ pub fn open_desktop() -> Result<(), String> {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        Err("abra o Docker pelo sistema".into())
+        Err(tr("abra o Docker pelo sistema"))
     }
 }

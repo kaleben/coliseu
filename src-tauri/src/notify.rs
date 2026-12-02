@@ -39,7 +39,7 @@ pub fn send(app: AppHandle, title: String, body: String, term_id: Option<String>
             .summary(&title)
             .body(&body)
             .icon("utilities-terminal")
-            .action("default", "Abrir")
+            .action("default", &crate::i18n::tr("Abrir"))
             .timeout(Timeout::Milliseconds(10_000));
         if sound {
             n.hint(Hint::SoundName("message-new-instant".into()));

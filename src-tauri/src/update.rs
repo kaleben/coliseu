@@ -2,6 +2,7 @@
 //! - git: compilado a partir do código → pull + dependências + build.
 //! - release: instalado por pacote (.deb, AppImage, .app) → baixa a versão
 //!   assinada do GitHub Releases pelo plugin updater do Tauri.
+use crate::i18n::tr;
 use serde::Serialize;
 use std::{
     io::{BufRead, BufReader, Write},
@@ -123,9 +124,9 @@ fn git_check(fetch: bool) -> Info {
         .map(|s| s.lines().take(30).map(str::to_owned).collect())
         .unwrap_or_default();
     if git(&["status", "--porcelain", "--untracked-files=no"]).is_some_and(|s| !s.is_empty()) {
-        i.blocked = Some("O código do Coliseu tem mudanças não commitadas. Atualize pelo terminal (git status).".into());
+        i.blocked = Some(tr("O código do Coliseu tem mudanças não commitadas. Atualize pelo terminal (git status)."));
     } else if git(&["merge-base", "--is-ancestor", "HEAD", &latest]).is_none() {
-        i.blocked = Some("O código local tem commits que não estão no GitHub. Atualize pelo terminal.".into());
+        i.blocked = Some(tr("O código local tem commits que não estão no GitHub. Atualize pelo terminal."));
     }
     i.latest = Some(latest);
     i
@@ -167,9 +168,9 @@ fn finish(app: &AppHandle, r: Result<(), String>) {
 
 pub fn run(app: AppHandle) -> Result<(), String> {
     if git_mode() {
-        let (target, _) = exe().ok_or("executável não encontrado")?;
+        let (target, _) = exe().ok_or_else(|| tr("executável não encontrado"))?;
         if RUNNING.swap(true, Ordering::SeqCst) {
-            return Err("a atualização já está rodando".into());
+            return Err(tr("a atualização já está rodando"));
         }
         std::thread::spawn(move || {
             let r = build(&app, &target);
@@ -177,9 +178,9 @@ pub fn run(app: AppHandle) -> Result<(), String> {
         });
         return Ok(());
     }
-    let u = PENDING.lock().unwrap().clone().ok_or("procure a atualização de novo")?;
+    let u = PENDING.lock().unwrap().clone().ok_or_else(|| tr("procure a atualização de novo"))?;
     if RUNNING.swap(true, Ordering::SeqCst) {
-        return Err("a atualização já está rodando".into());
+        return Err(tr("a atualização já está rodando"));
     }
     tauri::async_runtime::spawn(async move {
         let emit = |app: &AppHandle, stage: &str, line: Option<String>| {

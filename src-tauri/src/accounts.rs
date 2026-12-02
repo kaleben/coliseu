@@ -20,6 +20,7 @@
 //! item e perfil iguais ("o mais novo vence"). O link term/<termId> continua
 //! sendo o registro de qual conta o terminal usa.
 
+use crate::i18n::{tr, trf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -174,7 +175,7 @@ fn kc_write(service: &str, v: &Value) -> anyhow::Result<()> {
             .stderr(Stdio::null())
             .spawn()?;
         {
-            let mut stdin = child.stdin.take().ok_or_else(|| anyhow::anyhow!("security sem stdin"))?;
+            let mut stdin = child.stdin.take().ok_or_else(|| anyhow::anyhow!("{}", tr("security sem stdin")))?;
             writeln!(stdin, "{line}")?;
         }
         child.wait()?;
@@ -182,7 +183,7 @@ fn kc_write(service: &str, v: &Value) -> anyhow::Result<()> {
         security(&["add-generic-password", "-U", "-a", &acct, "-s", service, "-X", &hex]);
     }
     if kc_read(service).as_ref() != Some(v) {
-        anyhow::bail!("não consegui gravar no Keychain ({service})");
+        anyhow::bail!("{}", trf("não consegui gravar no Keychain ({service})", &[("service", &service)]));
     }
     Ok(())
 }
@@ -279,7 +280,7 @@ fn save_profile(p: &Profile, creds: &Value) -> anyhow::Result<()> {
 
 pub fn update_alias(id: &str, alias: Option<String>) -> anyhow::Result<()> {
     let path = profile_dir(id).join("profile.json");
-    let mut p: Profile = serde_json::from_value(read_json(&path).ok_or_else(|| anyhow::anyhow!("perfil não encontrado"))?)?;
+    let mut p: Profile = serde_json::from_value(read_json(&path).ok_or_else(|| anyhow::anyhow!("{}", tr("perfil não encontrado")))?)?;
     p.alias = alias.filter(|a| !a.trim().is_empty());
     fs::write(path, serde_json::to_vec_pretty(&p)?)?;
     Ok(())
@@ -432,15 +433,15 @@ pub async fn login_finish(flow_id: &str, pasted: &str) -> anyhow::Result<Profile
         None => (pasted, None),
     };
     if code.is_empty() {
-        anyhow::bail!("cole o código mostrado na página após autorizar");
+        anyhow::bail!("{}", tr("cole o código mostrado na página após autorizar"));
     }
     let (verifier, state) = {
         let flows = FLOWS.lock();
-        let f = flows.get(flow_id).ok_or_else(|| anyhow::anyhow!("login expirado — clique em “Abrir login” de novo"))?;
+        let f = flows.get(flow_id).ok_or_else(|| anyhow::anyhow!("{}", tr("login expirado — clique em “Abrir login” de novo")))?;
         (f.verifier.clone(), f.state.clone())
     };
     if pasted_state.is_some_and(|s| s != state) {
-        anyhow::bail!("esse código é de outro login — abra o login de novo e cole o código novo");
+        anyhow::bail!("{}", tr("esse código é de outro login — abra o login de novo e cole o código novo"));
     }
 
     let http = reqwest::Client::new();
@@ -460,14 +461,14 @@ pub async fn login_finish(flow_id: &str, pasted: &str) -> anyhow::Result<Profile
     if !resp.status().is_success() {
         let st = resp.status();
         anyhow::bail!(if st.as_u16() == 400 || st.as_u16() == 401 {
-            "código inválido ou já usado — abra o login de novo".to_string()
+            tr("código inválido ou já usado — abra o login de novo")
         } else {
-            format!("falha ao trocar o código (HTTP {st})")
+            trf("falha ao trocar o código (HTTP {st})", &[("st", &st)])
         });
     }
     let tok: Value = resp.json().await?;
     FLOWS.lock().remove(flow_id);
-    let access = tok["access_token"].as_str().ok_or_else(|| anyhow::anyhow!("resposta sem access_token"))?.to_owned();
+    let access = tok["access_token"].as_str().ok_or_else(|| anyhow::anyhow!("{}", tr("resposta sem access_token")))?.to_owned();
 
     let profile: Value = http
         .get(PROFILE_URL)
@@ -555,10 +556,10 @@ fn write_global_oauth(oauth: &Value) -> anyhow::Result<()> {
 
 pub fn remove(id: &str) -> anyhow::Result<()> {
     if active_id().as_deref() == Some(id) {
-        anyhow::bail!("não dá para remover a conta ativa — troque de conta antes");
+        anyhow::bail!("{}", tr("não dá para remover a conta ativa — troque de conta antes"));
     }
     if id.is_empty() || id.contains('/') || id.contains("..") {
-        anyhow::bail!("id inválido");
+        anyhow::bail!("{}", tr("id inválido"));
     }
     if let Some(dir) = config_dir_of(id) {
         let mut ignored = ignored_dirs();
@@ -699,10 +700,10 @@ fn sync_global() {
 /// Troca a conta global.
 pub fn switch(id: &str) -> anyhow::Result<()> {
     if config_dir_of(id).is_some() {
-        anyhow::bail!("essa conta tem pasta própria do Claude: escolha ela por grupo ou por terminal");
+        anyhow::bail!("{}", tr("essa conta tem pasta própria do Claude: escolha ela por grupo ou por terminal"));
     }
     let dir = profile_dir(id);
-    let creds = read_json(&dir.join(CREDS)).ok_or_else(|| anyhow::anyhow!("credenciais do perfil não encontradas"))?;
+    let creds = read_json(&dir.join(CREDS)).ok_or_else(|| anyhow::anyhow!("{}", tr("credenciais do perfil não encontradas")))?;
     let prof: Profile = serde_json::from_value(read_json(&dir.join("profile.json")).unwrap_or_default())?;
     sync_mirror(); // salva o token mais novo da conta que está saindo
     relink(&dir, &current_link())?;
@@ -724,7 +725,7 @@ pub fn term_link_path(term_id: &str) -> PathBuf {
 pub fn set_term_account(term_id: &str, account: Option<&str>) -> anyhow::Result<()> {
     let target = match account {
         Some(id) if profile_dir(id).is_dir() => profile_dir(id),
-        Some(_) => anyhow::bail!("conta não encontrada"),
+        Some(_) => anyhow::bail!("{}", tr("conta não encontrada")),
         None => current_link(),
     };
     fs::create_dir_all(term_dir())?;
@@ -740,7 +741,7 @@ pub fn set_term_account(term_id: &str, account: Option<&str>) -> anyhow::Result<
         // O item tem de existir antes de o claude abrir no terminal.
         let mut seen = TERM_SEEN.lock();
         if let Some(pid) = term_target(term_id) {
-            let creds = read_json(&profile_dir(&pid).join(CREDS)).ok_or_else(|| anyhow::anyhow!("credenciais da conta não encontradas"))?;
+            let creds = read_json(&profile_dir(&pid).join(CREDS)).ok_or_else(|| anyhow::anyhow!("{}", tr("credenciais da conta não encontradas")))?;
             let svc = kc_service_for(&term_link_path(term_id));
             if seen.get(term_id) == Some(&pid) && kc_read(&svc).is_some() {
                 return Ok(()); // mesma conta: o sync cuida (o item pode ter um token mais novo)
@@ -830,17 +831,17 @@ pub fn prune_terms(live: &[String]) {
 // ---------- Uso (5h / 7d) ----------
 
 async fn refresh(id: &str, creds: &mut Value) -> anyhow::Result<()> {
-    let rt = creds["claudeAiOauth"]["refreshToken"].as_str().ok_or_else(|| anyhow::anyhow!("sem refresh token"))?;
+    let rt = creds["claudeAiOauth"]["refreshToken"].as_str().ok_or_else(|| anyhow::anyhow!("{}", tr("sem refresh token")))?;
     let resp = reqwest::Client::new()
         .post(TOKEN_URL)
         .json(&serde_json::json!({ "grant_type": "refresh_token", "refresh_token": rt, "client_id": CLIENT_ID }))
         .send()
         .await?;
     if !resp.status().is_success() {
-        anyhow::bail!("renovação recusada ({})", resp.status());
+        anyhow::bail!("{}", trf("renovação recusada ({status})", &[("status", &resp.status())]));
     }
     let r: Value = resp.json().await?;
-    let at = r["access_token"].as_str().ok_or_else(|| anyhow::anyhow!("resposta sem access_token"))?;
+    let at = r["access_token"].as_str().ok_or_else(|| anyhow::anyhow!("{}", tr("resposta sem access_token")))?;
     let o = &mut creds["claudeAiOauth"];
     o["accessToken"] = at.into();
     if let Some(nrt) = r["refresh_token"].as_str() {
@@ -865,12 +866,12 @@ fn window(v: &Value) -> Option<Window> {
 async fn fetch_usage(id: &str, may_refresh: bool) -> (Usage, Option<u64>) {
     let mut out = Usage { fetched_at: now_ms(), ..Default::default() };
     let Some(mut creds) = read_json(&profile_dir(id).join(CREDS)) else {
-        out.error = Some("credenciais não encontradas".into());
+        out.error = Some(tr("credenciais não encontradas"));
         return (out, None);
     };
     if expires_at(&creds) < now_ms() + 60_000 {
         if !may_refresh {
-            out.error = Some("token expirado — abra o claude nesta conta para renovar".into());
+            out.error = Some(tr("token expirado — abra o claude nesta conta para renovar"));
             return (out, None);
         }
         if let Err(e) = refresh(id, &mut creds).await {
@@ -893,7 +894,7 @@ async fn fetch_usage(id: &str, may_refresh: bool) -> (Usage, Option<u64>) {
                 out.five_hour = window(&v["five_hour"]);
                 out.seven_day = window(&v["seven_day"]);
             }
-            Err(e) => out.error = Some(format!("resposta inválida: {e}")),
+            Err(e) => out.error = Some(trf("resposta inválida: {e}", &[("e", &e)])),
         },
         Ok(r) if r.status().as_u16() == 429 => {
             let retry = r
@@ -901,7 +902,7 @@ async fn fetch_usage(id: &str, may_refresh: bool) -> (Usage, Option<u64>) {
                 .get("retry-after")
                 .and_then(|v| v.to_str().ok())
                 .and_then(|v| v.trim().parse::<u64>().ok());
-            out.error = Some("limite de consultas atingido".into());
+            out.error = Some(tr("limite de consultas atingido"));
             return (out, Some(retry.unwrap_or(0)));
         }
         Ok(r) => out.error = Some(format!("HTTP {}", r.status())),
@@ -955,7 +956,7 @@ pub async fn usage(id: &str, may_refresh: bool, force: bool) -> Usage {
             g.stale = now - g.fetched_at > MIN_INTERVAL_MS;
             return g;
         }
-        return Usage { error: Some("aguardando para consultar de novo".into()), fetched_at: now, ..Default::default() };
+        return Usage { error: Some(tr("aguardando para consultar de novo")), fetched_at: now, ..Default::default() };
     }
 
     let (fresh, rate_limited) = fetch_usage(id, may_refresh).await;
@@ -972,7 +973,7 @@ pub async fn usage(id: &str, may_refresh: bool, force: bool) -> Usage {
             entry.backoff_ms = if retry > 0 { retry * 1000 } else { (entry.backoff_ms * 2).clamp(BACKOFF_MS, 60 * 60_000) };
             entry.next_at = now + entry.backoff_ms;
             let mins = entry.backoff_ms.div_ceil(60_000);
-            fresh.error = Some(format!("limite de consultas atingido — nova tentativa automática em {mins} min"));
+            fresh.error = Some(trf("limite de consultas atingido — nova tentativa automática em {mins} min", &[("mins", &mins)]));
         } else {
             entry.next_at = now + MIN_INTERVAL_MS;
         }

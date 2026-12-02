@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use serde::Serialize;
 use std::{
     fs,
@@ -32,7 +33,7 @@ pub fn inside_groups(groups: &[Group], path: &str) -> Result<PathBuf, String> {
         .flat_map(|g| &g.folders)
         .filter_map(|f| expand(f).canonicalize().ok())
         .any(|root| target.starts_with(&root));
-    if inside { Ok(target) } else { Err("fora das pastas adicionadas aos grupos".into()) }
+    if inside { Ok(target) } else { Err(tr("fora das pastas adicionadas aos grupos")) }
 }
 
 pub fn list(groups: &[Group], path: &str) -> Result<Vec<Entry>, String> {

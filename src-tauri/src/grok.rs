@@ -6,6 +6,7 @@
 //! (xai-org/grok-build: crates/codegen/xai-grok-shell/src/extensions/billing.rs).
 //! O Coliseu não renova token: quem renova é o próprio `grok` quando roda.
 
+use crate::i18n::{tr, trf};
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::Value;
@@ -111,13 +112,13 @@ async fn fetch(id: &str) -> GrokAccount {
     let home = home_of(id);
     let mut out = GrokAccount { id: id.into(), home: home.to_string_lossy().into_owned(), fetched_at: now_ms(), ..Default::default() };
     let Some((key, uid, email, exp)) = read_auth(&home) else {
-        out.error = Some("não logado — rode o login desta conta".into());
+        out.error = Some(tr("não logado — rode o login desta conta"));
         return out;
     };
     out.logged_in = true;
     out.email = email;
     if exp.is_some_and(|e| e < now_ms()) {
-        out.error = Some("token expirado — abra o grok nesta conta para renovar".into());
+        out.error = Some(tr("token expirado — abra o grok nesta conta para renovar"));
         return out;
     }
     let resp = reqwest::Client::new()
@@ -133,7 +134,7 @@ async fn fetch(id: &str) -> GrokAccount {
         Ok(r) if r.status().is_success() => match r.json().await {
             Ok(v) => v,
             Err(e) => {
-                out.error = Some(format!("resposta inválida: {e}"));
+                out.error = Some(trf("resposta inválida: {e}", &[("e", &e)]));
                 return out;
             }
         },
@@ -157,9 +158,9 @@ async fn fetch(id: &str) -> GrokAccount {
     // proto3 omite zero: com o período presente e sem porcentagem, o uso é 0%.
     let percent = percent.or_else(|| (!c.is_null()).then_some(0.0));
     out.period = Some(if period["type"].as_str().is_some_and(|t| t.contains("MONTH")) || period.is_null() && c["monthlyLimit"].is_object() {
-        "mês".into()
+        tr("mês")
     } else {
-        "sem".into()
+        tr("sem")
     });
     let resets = period["end"].as_str().or(c["billingPeriodEnd"].as_str()).map(str::to_owned);
     out.usage = percent.map(|p| Window { percent: p, resets_at: resets });
@@ -220,10 +221,10 @@ pub fn add() -> anyhow::Result<String> {
 
 pub fn remove(id: &str) -> anyhow::Result<()> {
     if id == DEFAULT_ID {
-        anyhow::bail!("a conta padrão (~/.grok) sai com `grok logout`");
+        anyhow::bail!("{}", tr("a conta padrão (~/.grok) sai com `grok logout`"));
     }
     if id.is_empty() || id.contains('/') || id.contains("..") {
-        anyhow::bail!("id inválido");
+        anyhow::bail!("{}", tr("id inválido"));
     }
     fs::remove_dir_all(added_dir().join(id))?;
     CACHE.lock().remove(id);

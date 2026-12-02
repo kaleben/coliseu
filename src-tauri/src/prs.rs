@@ -6,6 +6,7 @@
 //! logada no `gh`; sem organizações, busca em todas. Para cada PR: reviews, checks/status,
 //! comentários → decisão, CI, última atividade e "de quem é a vez".
 
+use crate::i18n::tr;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -249,7 +250,7 @@ fn refresh(cfg: &PrConfig) -> (Vec<Pr>, Vec<String>) {
     let mine: HashSet<String> = logins.iter().cloned().collect();
     let mut errors = vec![];
     if logins.is_empty() {
-        errors.push("sem conta do GitHub: rode `gh auth login` ou informe seus logins nas configurações".into());
+        errors.push(tr("sem conta do GitHub: rode `gh auth login` ou informe seus logins nas configurações"));
         return (vec![], errors);
     }
     let orgs: Vec<Option<&str>> = {

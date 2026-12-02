@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use crate::config;
 use serde_json::Value;
 use std::{fs, path::PathBuf};
@@ -8,7 +9,7 @@ fn valid_id(id: &str) -> bool {
 
 fn path_of(group_id: &str) -> Result<PathBuf, String> {
     if !valid_id(group_id) {
-        return Err("projeto inválido".into());
+        return Err(tr("projeto inválido"));
     }
     let dir = config::config_dir().join("notes");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -26,7 +27,7 @@ pub fn get(group_id: &str) -> Result<Value, String> {
 
 pub fn save(group_id: &str, data: &Value) -> Result<(), String> {
     if !data.is_object() {
-        return Err("formato inválido".into());
+        return Err(tr("formato inválido"));
     }
     let p = path_of(group_id)?;
     let tmp = p.with_extension("json.tmp");

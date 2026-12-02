@@ -5,6 +5,7 @@
 //! O `tailscale cert` só busca um novo quando o atual está perto de vencer,
 //! então chamá-lo na abertura e uma vez por dia basta para renovar.
 
+use crate::i18n::trf;
 use std::path::PathBuf;
 
 pub struct CertFiles {
@@ -61,7 +62,7 @@ pub fn ensure(name: &str) -> Result<CertFiles, String> {
             eprintln!("[coliseu] tailscale cert: {}", String::from_utf8_lossy(&out.stderr).trim());
             return Ok(files);
         }
-        return Err(format!("tailscale cert falhou: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(trf("tailscale cert falhou: {erro}", &[("erro", &String::from_utf8_lossy(&out.stderr).trim())]));
     }
     Ok(files)
 }

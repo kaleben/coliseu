@@ -6,6 +6,7 @@
 //!  - nome/ID da sessão: o título traz o nome da conversa, que é cruzado com
 //!    ~/.codex/session_index.jsonl ({ id, thread_name, updated_at }).
 
+use crate::i18n::tr;
 use crate::{agents::ClaudeInfo, tmux, tmux::PaneInfo};
 use parking_lot::Mutex;
 use std::{
@@ -20,15 +21,15 @@ fn now_ms() -> u64 {
 }
 
 /// Diálogos que esperam o usuário → rótulo mostrado na sidebar.
-const WAITING: &[(&str, &str)] = &[
-    ("Would you like to run the following command?", "aprovar comando"),
-    ("Would you like to make the following edits?", "aprovar edição"),
-    ("Would you like to grant these permissions?", "conceder permissões"),
-    ("Would you like to send input to the existing terminal?", "enviar entrada ao terminal"),
-    ("Do you want to proceed?", "confirmar"),
-    ("Trust this folder?", "confiar na pasta"),
-    ("enter continue", "diálogo aberto"),
-    ("enter to confirm", "diálogo aberto"),
+const WAITING: &[(&str, fn() -> String)] = &[
+    ("Would you like to run the following command?", || tr("aprovar comando")),
+    ("Would you like to make the following edits?", || tr("aprovar edição")),
+    ("Would you like to grant these permissions?", || tr("conceder permissões")),
+    ("Would you like to send input to the existing terminal?", || tr("enviar entrada ao terminal")),
+    ("Do you want to proceed?", || tr("confirmar")),
+    ("Trust this folder?", || tr("confiar na pasta")),
+    ("enter continue", || tr("diálogo aberto")),
+    ("enter to confirm", || tr("diálogo aberto")),
 ];
 
 fn is_spinner(c: char) -> bool {
@@ -93,8 +94,8 @@ pub fn scan(panes: &HashMap<String, PaneInfo>) -> HashMap<String, ClaudeInfo> {
             WAITING
                 .iter()
                 .find(|(pat, _)| screen.contains(pat))
-                .map(|(_, label)| label.to_string())
-                .or_else(|| action_required.then(|| "ação necessária".to_owned()))
+                .map(|(_, label)| label())
+                .or_else(|| action_required.then(|| tr("ação necessária")))
         };
         let status = if busy {
             "busy"

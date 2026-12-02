@@ -4,6 +4,7 @@
 #[cfg(target_os = "linux")]
 mod x11;
 
+use crate::i18n::tr;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -187,7 +188,7 @@ pub fn estado() -> Estado {
 #[cfg(target_os = "linux")]
 pub fn preparar(app: &AppHandle) -> Result<(), String> {
     if SESSAO.lock().as_ref().is_some_and(|s| !s.thread.is_finished()) {
-        return Err("já está gravando".into());
+        return Err(tr("já está gravando"));
     }
     if PREPARO.lock().is_some() {
         return Ok(());
@@ -219,7 +220,7 @@ pub fn preparar(app: &AppHandle) -> Result<(), String> {
     for (i, m) in monitores.iter().enumerate() {
         let url = tauri::WebviewUrl::App(format!("gravar.html?m={i}").into());
         let janela = tauri::WebviewWindowBuilder::new(app, format!("gravar-{i}"), url)
-            .title("Coliseu — gravar etapas")
+            .title(tr("Coliseu — gravar etapas"))
             .decorations(false)
             .always_on_top(true)
             .skip_taskbar(true)
@@ -238,7 +239,7 @@ pub fn preparar(app: &AppHandle) -> Result<(), String> {
             }
             Err(e) => {
                 cancelar(app);
-                return Err(format!("não deu para abrir o painel: {e}"));
+                return Err(crate::i18n::trf("não deu para abrir o painel: {e}", &[("e", &e)]));
             }
         }
     }
@@ -248,7 +249,7 @@ pub fn preparar(app: &AppHandle) -> Result<(), String> {
 
 #[cfg(not(target_os = "linux"))]
 pub fn preparar(_app: &AppHandle) -> Result<(), String> {
-    Err("a gravação de etapas ainda só funciona no Linux (X11)".into())
+    Err(tr("a gravação de etapas ainda só funciona no Linux (X11)"))
 }
 
 fn fechar_paineis(app: &AppHandle) {
@@ -280,8 +281,8 @@ pub fn mostrar(app: &AppHandle, monitor: usize) {
 
 pub fn painel(monitor: usize) -> Result<Painel, String> {
     let p = PREPARO.lock();
-    let p = p.as_ref().ok_or("o painel já foi fechado")?;
-    let m = *p.monitores.get(monitor).ok_or("monitor inexistente")?;
+    let p = p.as_ref().ok_or_else(|| tr("o painel já foi fechado"))?;
+    let m = *p.monitores.get(monitor).ok_or_else(|| tr("monitor inexistente"))?;
     Ok(Painel { monitor: m, monitores: p.monitores.clone(), painel: monitor == p.painel })
 }
 
@@ -289,8 +290,8 @@ pub fn painel(monitor: usize) -> Result<Painel, String> {
 pub fn fundo(monitor: usize) -> Result<Vec<u8>, String> {
     let recorte = {
         let p = PREPARO.lock();
-        let p = p.as_ref().ok_or("o painel já foi fechado")?;
-        let m = *p.monitores.get(monitor).ok_or("monitor inexistente")?;
+        let p = p.as_ref().ok_or_else(|| tr("o painel já foi fechado"))?;
+        let m = *p.monitores.get(monitor).ok_or_else(|| tr("monitor inexistente"))?;
         let (w, h) = (p.tela.width() as i32, p.tela.height() as i32);
         let (x0, y0) = (m.x.clamp(0, w), m.y.clamp(0, h));
         let (x1, y1) = ((m.x + m.w).clamp(0, w), (m.y + m.h).clamp(0, h));
@@ -310,7 +311,7 @@ pub fn iniciar(app: AppHandle, area: Area) -> Result<Estado, String> {
     PREPARO.lock().take();
     let mut slot = SESSAO.lock();
     if slot.as_ref().is_some_and(|s| !s.thread.is_finished()) {
-        return Err("já está gravando".into());
+        return Err(tr("já está gravando"));
     }
     let tela = x11::X11::conectar()?;
     let inicio = chrono::Local::now();
@@ -337,11 +338,11 @@ pub fn iniciar(app: AppHandle, area: Area) -> Result<Estado, String> {
 
 #[cfg(not(target_os = "linux"))]
 pub fn iniciar(_app: AppHandle, _area: Area) -> Result<Estado, String> {
-    Err("a gravação de etapas ainda só funciona no Linux (X11)".into())
+    Err(tr("a gravação de etapas ainda só funciona no Linux (X11)"))
 }
 
 pub fn parar(app: &AppHandle) -> Result<Resultado, String> {
-    let s = SESSAO.lock().take().ok_or("não está gravando")?;
+    let s = SESSAO.lock().take().ok_or_else(|| tr("não está gravando"))?;
     s.parar.store(true, Ordering::SeqCst);
     let _ = s.thread.join();
     let etapas = s.etapas.lock().clone();

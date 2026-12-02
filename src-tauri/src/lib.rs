@@ -16,6 +16,7 @@ mod procinfo;
 mod procs;
 mod docker;
 mod notes;
+pub mod i18n;
 mod prs;
 mod pty;
 mod push;
@@ -24,6 +25,7 @@ mod snapshot;
 mod tmux;
 mod tls;
 
+use crate::i18n::tr;
 use config::{Config, Group, Terminal};
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -132,7 +134,7 @@ fn group_upsert(st: State<AppState>, group: Group) -> Config {
 fn group_delete(st: State<AppState>, id: String) -> Res<Config> {
     let mut cfg = st.cfg.lock();
     if cfg.terminals.iter().any(|t| t.group_id == id) {
-        return Err("Feche os terminais do grupo antes de removê-lo.".into());
+        return Err(tr("Feche os terminais do grupo antes de removê-lo."));
     }
     cfg.groups.retain(|g| g.id != id);
     for p in cfg.procs.iter().filter(|p| p.group_id == id) {
@@ -145,7 +147,7 @@ fn group_delete(st: State<AppState>, id: String) -> Res<Config> {
 }
 
 fn proc_by_id(st: &State<AppState>, id: &str) -> Res<config::Proc> {
-    st.cfg.lock().procs.iter().find(|p| p.id == id).cloned().ok_or_else(|| "processo não encontrado".into())
+    st.cfg.lock().procs.iter().find(|p| p.id == id).cloned().ok_or_else(|| tr("processo não encontrado"))
 }
 
 #[tauri::command]
@@ -161,7 +163,7 @@ fn proc_upsert(st: State<AppState>, mut proc: config::Proc) -> Res<Config> {
     }
     let mut cfg = st.cfg.lock();
     if !cfg.groups.iter().any(|g| g.id == proc.group_id) {
-        return Err("grupo não encontrado".into());
+        return Err(tr("grupo não encontrado"));
     }
     match cfg.procs.iter_mut().find(|p| p.id == proc.id) {
         Some(p) => *p = proc,
@@ -192,7 +194,7 @@ fn proc_stop(id: String) {
 
 #[tauri::command]
 fn proc_suggest(st: State<AppState>, group_id: String) -> Res<Vec<procs::Suggestion>> {
-    let g = st.cfg.lock().groups.iter().find(|g| g.id == group_id).cloned().ok_or("grupo não encontrado")?;
+    let g = st.cfg.lock().groups.iter().find(|g| g.id == group_id).cloned().ok_or_else(|| tr("grupo não encontrado"))?;
     Ok(procs::suggest(&g))
 }
 
@@ -218,6 +220,11 @@ fn docker_open() -> Res<()> {
 }
 
 #[tauri::command]
+fn set_lang(lang: String) {
+    i18n::set_lang(&lang);
+}
+
+#[tauri::command]
 fn notes_get(group_id: String) -> Res<serde_json::Value> {
     notes::get(&group_id)
 }
@@ -232,7 +239,7 @@ fn clipboard_image(app: AppHandle) -> Res<Option<String>> {
     use tauri_plugin_clipboard_manager::ClipboardExt;
     let Ok(img) = app.clipboard().read_image() else { return Ok(None) };
     let (w, h) = (img.width(), img.height());
-    let buf = image::RgbaImage::from_raw(w, h, img.rgba().to_vec()).ok_or("imagem inválida na área de transferência")?;
+    let buf = image::RgbaImage::from_raw(w, h, img.rgba().to_vec()).ok_or_else(|| tr("imagem inválida na área de transferência"))?;
     let dir = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("coliseu").join("drops");
     std::fs::create_dir_all(&dir).map_err(err)?;
     let id = uuid::Uuid::new_v4().simple().to_string();
@@ -250,7 +257,7 @@ fn term_create(
     account: Option<String>,
 ) -> Res<Terminal> {
     let mut cfg = st.cfg.lock();
-    let group = cfg.groups.iter().find(|g| g.id == group_id).ok_or("grupo não encontrado")?.clone();
+    let group = cfg.groups.iter().find(|g| g.id == group_id).ok_or_else(|| tr("grupo não encontrado"))?.clone();
     let cwd = config::resolve_cwd(cwd.as_deref().unwrap_or(&group.cwd));
     let id = uuid::Uuid::new_v4().simple().to_string()[..10].to_owned();
     // Conta: explícita > padrão do grupo > global (ou a primeira liberada no grupo).
@@ -282,7 +289,7 @@ fn term_attach(
     on_data: Channel<InvokeResponseBody>,
 ) -> Res<()> {
     if !tmux::has_session(&tmux::session_name(&id)) {
-        return Err("sessão não existe mais".into());
+        return Err(tr("sessão não existe mais"));
     }
     let cfg = st.cfg.clone();
     let tid = id.clone();
@@ -429,7 +436,7 @@ fn group_account(group: &config::Group, account: Option<String>) -> Res<Option<S
     }
     match account {
         Some(a) if group.accounts.contains(&a) => Ok(Some(a)),
-        Some(_) => Err("essa conta não está liberada neste grupo".into()),
+        Some(_) => Err(tr("essa conta não está liberada neste grupo")),
         None => Ok(group.accounts.first().cloned()),
     }
 }
@@ -441,11 +448,11 @@ fn config_dir_for(account: Option<&str>) -> Option<std::path::PathBuf> {
 #[tauri::command]
 fn term_set_account(st: State<AppState>, id: String, account: Option<String>) -> Res<Config> {
     let mut cfg = st.cfg.lock();
-    let t = cfg.terminals.iter().find(|t| t.id == id).ok_or("terminal não encontrado")?.clone();
-    let group = cfg.groups.iter().find(|g| g.id == t.group_id).ok_or("grupo não encontrado")?;
+    let t = cfg.terminals.iter().find(|t| t.id == id).ok_or_else(|| tr("terminal não encontrado"))?.clone();
+    let group = cfg.groups.iter().find(|g| g.id == t.group_id).ok_or_else(|| tr("grupo não encontrado"))?;
     let account = group_account(group, account)?;
     if config_dir_for(t.account.as_deref()) != config_dir_for(account.as_deref()) {
-        return Err("essa conta usa outra pasta do Claude: abra um terminal novo com ela".into());
+        return Err(tr("essa conta usa outra pasta do Claude: abra um terminal novo com ela"));
     }
     accounts::set_term_account(&id, account.as_deref()).map_err(err)?;
     if let Some(t) = cfg.terminals.iter_mut().find(|t| t.id == id) {
@@ -923,6 +930,7 @@ pub fn run() {
             docker_logs,
             docker_open,
             notes_get,
+            set_lang,
             notes_save,
             accounts_list,
             account_switch,

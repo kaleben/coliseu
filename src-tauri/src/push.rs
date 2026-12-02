@@ -7,6 +7,7 @@
 //! O conteúdo vai criptografado (aes128gcm): o serviço de push do navegador
 //! (Google, no Android) só entrega, não lê.
 
+use crate::i18n::{tr, trf};
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -77,7 +78,7 @@ fn vapid_pem() -> Result<Vec<u8>, String> {
         .output()
         .map_err(|e| format!("openssl: {e}"))?;
     if !out.status.success() || out.stdout.is_empty() {
-        return Err("não deu para gerar a chave do push (openssl)".into());
+        return Err(tr("não deu para gerar a chave do push (openssl)"));
     }
     write_private(&f, &out.stdout)?;
     *cache = Some(out.stdout.clone());
@@ -132,7 +133,7 @@ fn save(list: &[Device]) -> Result<(), String> {
 /// Inscreve (ou atualiza) um aparelho.
 pub fn subscribe(endpoint: String, p256dh: String, auth: String, label: String) -> Result<(), String> {
     if !endpoint.starts_with("https://") {
-        return Err("endereço de push inválido".into());
+        return Err(tr("endereço de push inválido"));
     }
     let _g = LOCK.lock();
     let mut list = devices();
@@ -196,15 +197,15 @@ pub fn send_all(title: String, body: String, term_id: Option<String>) {
 
 /// Notificação de teste para um aparelho.
 pub async fn send_test(endpoint: &str) -> Result<(), String> {
-    let d = devices().into_iter().find(|d| d.endpoint == endpoint).ok_or("aparelho não inscrito")?;
-    let payload = json!({ "title": "Coliseu", "body": "Notificações funcionando neste aparelho.", "termId": null }).to_string();
+    let d = devices().into_iter().find(|d| d.endpoint == endpoint).ok_or_else(|| tr("aparelho não inscrito"))?;
+    let payload = json!({ "title": "Coliseu", "body": tr("Notificações funcionando neste aparelho."), "termId": null }).to_string();
     match send_one(&d, &payload).await {
         Ok(()) => Ok(()),
         Err(SendErr::Gone) => {
             let _ = unsubscribe(endpoint);
-            Err("a inscrição deste aparelho expirou; ative de novo".into())
+            Err(tr("a inscrição deste aparelho expirou; ative de novo"))
         }
-        Err(SendErr::Denied(e)) => Err(format!("o serviço de push recusou ({e}); desative e ative de novo no celular")),
+        Err(SendErr::Denied(e)) => Err(trf("o serviço de push recusou ({e}); desative e ative de novo no celular", &[("e", &e)])),
         Err(SendErr::Other(e)) => Err(e),
     }
 }
