@@ -8,6 +8,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
+    "i18n": "node scripts/i18n.mjs",
     "build:sidecar": "esbuild sidecar/agent.mjs --bundle --platform=node --format=esm --target=node20 --outfile=sidecar/dist/agent.mjs --log-level=warning \"--banner:js=import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);\""
   },
   "dependencies": {
