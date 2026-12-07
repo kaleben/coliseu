@@ -29,8 +29,20 @@ use tauri::{AppHandle, Emitter};
 
 /// Pacote do motor publicado nas releases do Coliseu (compilado no CI a partir
 /// do código oficial do Piper; ver `.github/workflows/voz-motor.yml`).
+#[cfg(not(target_os = "macos"))]
 const MOTOR_URL: &str = "https://github.com/kaleben/coliseu/releases/download/voz-motor-2/coliseu-voz-motor-linux-x86_64.tar.gz";
+#[cfg(not(target_os = "macos"))]
 const MOTOR_SHA256: &str = "95807f26be60d9e1415cb49154166f18b8884ea804c3cb9fd7a211816bc5b2f1";
+/// macOS (Apple Silicon): `scripts/voz-motor-macos.sh`, mesmos commits do pacote de Linux.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const MOTOR_URL: &str = "https://github.com/kaleben/coliseu/releases/download/voz-motor-2/coliseu-voz-motor-macos-arm64.tar.gz";
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const MOTOR_SHA256: &str = "cc869bcf20d86eeb44fc514f6981cb8140ed7ee47c6cba40368405d5d4dea7e9";
+/// Mac Intel: ainda sem pacote (o recurso avisa que não foi publicado).
+#[cfg(all(target_os = "macos", not(target_arch = "aarch64")))]
+const MOTOR_URL: &str = "";
+#[cfg(all(target_os = "macos", not(target_arch = "aarch64")))]
+const MOTOR_SHA256: &str = "";
 /// Versão do pacote que este Coliseu espera (arquivo `VERSAO` do pacote; o 1 não
 /// tinha). Mais velho: baixa de novo. A 2 trouxe o reconhecimento de fala.
 pub const MOTOR_VERSAO: u32 = 2;
@@ -96,9 +108,9 @@ pub struct Estado {
     /// Modelo do reconhecimento de fala (modo ao vivo) baixado.
     pub ouvido: bool,
     pub vozes: Vec<VozInstalada>,
-    /// "pulse" | "pipewire" | "alsa" | null (sem saída de som)
+    /// "pulse" | "pipewire" | "alsa" | "mac" | null (sem saída de som)
     pub audio: Option<String>,
-    /// `spd-say` instalado (a voz do sistema).
+    /// Voz do sistema disponível (`spd-say` no Linux, `say` no Mac).
     pub sistema: bool,
     /// Tamanho de tudo que foi baixado (bytes).
     pub ocupado: u64,
@@ -111,7 +123,7 @@ pub fn estado() -> Estado {
         ouvido: crate::vivo::modelo_instalado(),
         vozes: instaladas(),
         audio: saida().map(|s| s.nome.to_string()),
-        sistema: no_path("spd-say"),
+        sistema: sistema_ok(),
         ocupado: tamanho_pasta(&base()),
     }
 }
@@ -162,10 +174,24 @@ pub struct Saida {
 const PULSE: Saida = Saida { nome: "pulse", tocar: "paplay" };
 const PIPEWIRE: Saida = Saida { nome: "pipewire", tocar: "pw-play" };
 const ALSA: Saida = Saida { nome: "alsa", tocar: "aplay" };
+/// macOS: o `afplay` vem no sistema e toca pelo CoreAudio.
+const MAC: Saida = Saida { nome: "mac", tocar: "/usr/bin/afplay" };
+
+/// Voz do sistema: `spd-say` (speech-dispatcher) no Linux, `say` no Mac.
+fn sistema_ok() -> bool {
+    if cfg!(target_os = "macos") {
+        Path::new("/usr/bin/say").is_file()
+    } else {
+        no_path("spd-say")
+    }
+}
 
 /// Servidor de som rodando agora. O `pactl info` responde com PulseAudio e com
 /// PipeWire que tem a camada Pulse (o comum): aí o `paplay` funciona nos dois.
 pub fn saida() -> Option<Saida> {
+    if cfg!(target_os = "macos") {
+        return Path::new(MAC.tocar).is_file().then_some(MAC);
+    }
     let ok = |cmd: &str, args: &[&str]| {
         Command::new(cmd)
             .args(args)
@@ -274,7 +300,19 @@ fn normalizar_wav(p: &Path) -> Result<(), String> {
     let (taxa, amostras) = ler_wav(&b).ok_or("WAV do motor de voz inválido")?;
     let pico = amostras.iter().fold(0f32, |m, x| m.max(x.abs()));
     let escala = if pico < 1e-8 { 0.0 } else { 1.0 / pico };
-    fs::write(p, wav_pcm16(taxa, amostras.iter().map(|x| (x * escala).clamp(-1.0, 1.0)))).map_err(|e| e.to_string())
+    let falado = aparar(taxa, &amostras, pico);
+    fs::write(p, wav_pcm16(taxa, falado.iter().map(|x| (x * escala).clamp(-1.0, 1.0)))).map_err(|e| e.to_string())
+}
+
+/// Tira o silêncio das pontas da frase (o Piper põe ~230 ms antes e ~260 ms depois,
+/// e entre frases isso somava meio segundo parado), deixando uma pausa natural.
+fn aparar(taxa: u32, a: &[f32], pico: f32) -> &[f32] {
+    let limiar = pico * 0.02;
+    let (Some(ini), Some(fim)) = (a.iter().position(|x| x.abs() > limiar), a.iter().rposition(|x| x.abs() > limiar)) else {
+        return a;
+    };
+    let ms = |m: u32| (taxa as usize * m as usize) / 1000;
+    &a[ini.saturating_sub(ms(40))..(fim + 1 + ms(120)).min(a.len())]
 }
 
 /// WAV mono (float 32 ou PCM 16) → taxa e amostras em -1..1.
@@ -342,7 +380,15 @@ struct Pedido {
 static GERACAO: AtomicU64 = AtomicU64::new(0);
 static FILA: LazyLock<Mutex<Option<mpsc::Sender<Pedido>>>> = LazyLock::new(|| Mutex::new(None));
 /// O que está tocando agora (para o Parar matar na hora).
-static TOCANDO: LazyLock<Mutex<Option<Child>>> = LazyLock::new(|| Mutex::new(None));
+static TOCANDO: LazyLock<Mutex<Option<Tocando>>> = LazyLock::new(|| Mutex::new(None));
+
+enum Tocando {
+    /// `paplay`/`pw-play`/`aplay` ou a voz do sistema.
+    Processo(Child),
+    /// macOS: tocando pelo próprio app (sem abrir um `afplay` por frase).
+    #[cfg(target_os = "macos")]
+    Interno(std::sync::Arc<som_mac::Reproducao>),
+}
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -409,12 +455,17 @@ pub fn parar() {
 /// Devolve a geração nova.
 fn parar_interno() -> u64 {
     let g = GERACAO.fetch_add(1, Ordering::SeqCst) + 1;
-    if let Some(mut c) = TOCANDO.lock().take() {
-        let _ = c.kill();
-        let _ = c.wait();
+    match TOCANDO.lock().take() {
+        Some(Tocando::Processo(mut c)) => {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        #[cfg(target_os = "macos")]
+        Some(Tocando::Interno(r)) => r.parar(),
+        None => {}
     }
     // Nos testes de unidade, não mexe no speech-dispatcher da máquina.
-    if !cfg!(test) && no_path("spd-say") {
+    if !cfg!(test) && !cfg!(target_os = "macos") && no_path("spd-say") {
         let _ = Command::new("spd-say").arg("-C").stdout(Stdio::null()).stderr(Stdio::null()).status();
     }
     g
@@ -478,6 +529,13 @@ fn tocar(wav: &Path) -> Result<(), String> {
         fs::copy(wav, d.join(format!("{n:03}.wav"))).map_err(|e| e.to_string())?;
         return Ok(());
     }
+    #[cfg(target_os = "macos")]
+    {
+        let (taxa, amostras) = ler_wav(&fs::read(wav).map_err(|e| e.to_string())?).ok_or("WAV inválido")?;
+        *TOCANDO.lock() = Some(Tocando::Interno(som_mac::tocar(taxa, amostras)?));
+        return Ok(());
+    }
+    #[allow(unreachable_code)]
     let s = saida().ok_or("nenhuma saída de som (PulseAudio, PipeWire ou ALSA) respondeu")?;
     let filho = Command::new(s.tocar)
         .arg(wav)
@@ -486,7 +544,7 @@ fn tocar(wav: &Path) -> Result<(), String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("{}: {e}", s.tocar))?;
-    *TOCANDO.lock() = Some(filho);
+    *TOCANDO.lock() = Some(Tocando::Processo(filho));
     Ok(())
 }
 
@@ -496,7 +554,7 @@ fn esperar_tocar() -> Result<(), String> {
             let mut t = TOCANDO.lock();
             match t.as_mut() {
                 None => return Ok(()), // parado
-                Some(c) => match c.try_wait() {
+                Some(Tocando::Processo(c)) => match c.try_wait() {
                     Ok(Some(_)) => {
                         *t = None;
                         return Ok(());
@@ -504,9 +562,133 @@ fn esperar_tocar() -> Result<(), String> {
                     Ok(None) => {}
                     Err(e) => return Err(e.to_string()),
                 },
+                #[cfg(target_os = "macos")]
+                Some(Tocando::Interno(r)) => {
+                    if r.acabou() {
+                        let erro = r.erro();
+                        *t = None;
+                        return erro.map_or(Ok(()), Err);
+                    }
+                }
             }
         }
-        std::thread::sleep(std::time::Duration::from_millis(40));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+/// macOS: toca o WAV pelo CoreAudio dentro do app. Abrir um `afplay` por frase
+/// custava 0,5–1 s entre uma frase e outra.
+#[cfg(target_os = "macos")]
+mod som_mac {
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    use parking_lot::Mutex;
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    };
+    use std::time::Duration;
+
+    #[derive(Default)]
+    pub struct Reproducao {
+        parar: AtomicBool,
+        tocou_tudo: AtomicBool,
+        fim: AtomicBool,
+        erro: Mutex<Option<String>>,
+    }
+
+    impl Reproducao {
+        pub fn parar(&self) {
+            self.parar.store(true, Ordering::SeqCst);
+        }
+        pub fn acabou(&self) -> bool {
+            self.fim.load(Ordering::SeqCst)
+        }
+        pub fn erro(&self) -> Option<String> {
+            self.erro.lock().clone()
+        }
+    }
+
+    /// Começa a tocar `amostras` (mono, `taxa` Hz) na saída padrão. O stream do cpal
+    /// não troca de thread: fica numa thread própria até tocar tudo ou o Parar.
+    pub fn tocar(taxa: u32, amostras: Vec<f32>) -> Result<Arc<Reproducao>, String> {
+        let r = Arc::new(Reproducao::default());
+        let r2 = r.clone();
+        let (pronto_tx, pronto_rx) = mpsc::channel::<Result<(), String>>();
+        std::thread::spawn(move || match abrir(taxa, amostras, r2.clone()) {
+            Err(e) => {
+                r2.fim.store(true, Ordering::SeqCst);
+                let _ = pronto_tx.send(Err(e));
+            }
+            Ok(stream) => {
+                let _ = pronto_tx.send(Ok(()));
+                while !r2.parar.load(Ordering::SeqCst) && !r2.tocou_tudo.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                if !r2.parar.load(Ordering::SeqCst) {
+                    // O que já foi entregue ao dispositivo ainda está saindo no alto-falante.
+                    std::thread::sleep(Duration::from_millis(30));
+                }
+                drop(stream);
+                r2.fim.store(true, Ordering::SeqCst);
+            }
+        });
+        pronto_rx.recv().map_err(|_| "a saída de som não abriu".to_string())??;
+        Ok(r)
+    }
+
+    fn abrir(taxa: u32, amostras: Vec<f32>, r: Arc<Reproducao>) -> Result<cpal::Stream, String> {
+        let dev = cpal::default_host().default_output_device().ok_or("nenhuma saída de som")?;
+        let cfg = dev.default_output_config().map_err(|e| format!("saída de som: {e}"))?;
+        if cfg.sample_format() != cpal::SampleFormat::F32 {
+            return Err(format!("formato da saída de som não suportado: {:?}", cfg.sample_format()));
+        }
+        let canais = cfg.channels() as usize;
+        let dados = reamostrar(&amostras, taxa, cfg.sample_rate().0);
+        let mut i = 0usize;
+        let r2 = r.clone();
+        let stream = dev
+            .build_output_stream(
+                &cfg.into(),
+                move |out: &mut [f32], _: &cpal::OutputCallbackInfo| {
+                    let parado = r2.parar.load(Ordering::Relaxed);
+                    for q in out.chunks_mut(canais.max(1)) {
+                        let v = if !parado && i < dados.len() {
+                            i += 1;
+                            dados[i - 1]
+                        } else {
+                            0.0
+                        };
+                        q.fill(v);
+                    }
+                    if i >= dados.len() {
+                        r2.tocou_tudo.store(true, Ordering::SeqCst);
+                    }
+                },
+                move |e| *r.erro.lock() = Some(format!("saída de som: {e}")),
+                None,
+            )
+            .map_err(|e| format!("saída de som: {e}"))?;
+        stream.play().map_err(|e| format!("saída de som: {e}"))?;
+        Ok(stream)
+    }
+
+    /// Reamostragem linear (a voz sai em 22 050 Hz; a saída costuma ser 44,1 ou 48 kHz).
+    pub fn reamostrar(a: &[f32], de: u32, para: u32) -> Vec<f32> {
+        if de == para || a.is_empty() {
+            return a.to_vec();
+        }
+        let passo = de as f64 / para as f64;
+        let n = ((a.len() as f64) / passo).floor() as usize;
+        (0..n)
+            .map(|k| {
+                let p = k as f64 * passo;
+                let i = p.floor() as usize;
+                let f = (p - i as f64) as f32;
+                let x = a[i];
+                let y = *a.get(i + 1).unwrap_or(&x);
+                x + (y - x) * f
+            })
+            .collect()
     }
 }
 
@@ -521,17 +703,27 @@ fn falar_sistema(p: &Pedido) -> Result<(), String> {
         let n = fs::read_dir(&d).map(|r| r.count()).unwrap_or(0);
         return fs::write(d.join(format!("{n:03}.txt")), texto).map_err(|e| e.to_string());
     }
-    // -r: -100..100; escala 1,0 = 0; mais lenta (escala maior) = negativo.
-    let rate = (((1.0 - p.escala) * 100.0).round() as i64).clamp(-100, 100);
-    let filho = Command::new("spd-say")
-        .args(["-w", "-l", "pt", "-r", &rate.to_string(), "--"])
+    let mut c;
+    if cfg!(target_os = "macos") {
+        // `say` espera terminar sozinho; o Parar mata o processo. -r: palavras por minuto
+        // (175 é o normal; escala maior = mais lenta).
+        let ppm = ((175.0 / p.escala.max(0.1)).round() as i64).clamp(80, 400);
+        c = Command::new("/usr/bin/say");
+        c.args(["-v", "Luciana", "-r", &ppm.to_string(), "--"]);
+    } else {
+        // -r: -100..100; escala 1,0 = 0; mais lenta (escala maior) = negativo.
+        let rate = (((1.0 - p.escala) * 100.0).round() as i64).clamp(-100, 100);
+        c = Command::new("spd-say");
+        c.args(["-w", "-l", "pt", "-r", &rate.to_string(), "--"]);
+    }
+    let filho = c
         .arg(&texto)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("spd-say: {e}"))?;
-    *TOCANDO.lock() = Some(filho);
+        .map_err(|e| format!("voz do sistema: {e}"))?;
+    *TOCANDO.lock() = Some(Tocando::Processo(filho));
     esperar_tocar()
 }
 
@@ -919,6 +1111,20 @@ pub(crate) mod tests {
         assert!(vale(g));
         parar();
         assert!(!vale(g));
+    }
+
+    #[test]
+    fn apara_o_silencio_das_pontas() {
+        // 22 050 Hz: 300 ms de silêncio, 100 ms de fala, 300 ms de silêncio.
+        let taxa = 22_050;
+        let ms = |m: usize| taxa as usize * m / 1000;
+        let mut a = vec![0.0f32; ms(300)];
+        a.extend(std::iter::repeat(0.5f32).take(ms(100)));
+        a.extend(vec![0.0f32; ms(300)]);
+        let b = aparar(taxa, &a, 0.5);
+        // Sobram 40 ms antes e 120 ms depois da fala.
+        assert_eq!(b.len(), ms(40) + ms(100) + ms(120));
+        assert_eq!(aparar(taxa, &[0.0; 10], 0.0).len(), 10); // só silêncio: não mexe
     }
 
     #[test]

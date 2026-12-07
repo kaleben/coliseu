@@ -156,6 +156,7 @@ struct Frase {
     texto: String,
 }
 
+#[cfg(not(target_os = "macos"))]
 fn comando_mic() -> Result<Command, String> {
     let s = voz::saida().ok_or("nenhum servidor de som respondeu (PulseAudio, PipeWire ou ALSA)")?;
     let taxa = TAXA.to_string();
@@ -180,7 +181,11 @@ fn comando_mic() -> Result<Command, String> {
 /// Fonte do áudio: o microfone, ou no teste (`COLISEU_TESTE_MIC=<pasta>`) os
 /// arquivos .raw da pasta (16 kHz mono s16), um por vez de ouvir, em tempo real.
 enum Fonte {
+    /// Linux: o programa do servidor de som (no Mac o microfone é o `Mac`).
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Mic(Child),
+    #[cfg(target_os = "macos")]
+    Mac(mic_mac::Mic),
     Teste { arquivos: Vec<PathBuf>, atual: Option<(Vec<u8>, usize)> },
 }
 
@@ -192,12 +197,16 @@ impl Fonte {
             arquivos.reverse(); // pop() tira o primeiro
             return Ok(Fonte::Teste { arquivos, atual: None });
         }
+        #[cfg(target_os = "macos")]
+        return mic_mac::abrir().map(Fonte::Mac);
+        #[cfg(not(target_os = "macos"))]
         let filho = comando_mic()?
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| format!("não deu para abrir o microfone: {e}"))?;
+        #[cfg(not(target_os = "macos"))]
         Ok(Fonte::Mic(filho))
     }
 
@@ -208,6 +217,8 @@ impl Fonte {
             Fonte::Mic(f) => {
                 f.stdout.as_mut()?.read_exact(&mut b).ok()?;
             }
+            #[cfg(target_os = "macos")]
+            Fonte::Mac(m) => return m.quadro(),
             Fonte::Teste { arquivos, atual } => {
                 std::thread::sleep(std::time::Duration::from_millis(30));
                 if !ouvindo {
@@ -225,6 +236,135 @@ impl Fonte {
             }
         }
         Some(b.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect())
+    }
+}
+
+/// Microfone no macOS, pelo CoreAudio (cpal). O stream do cpal não pode trocar de
+/// thread, então fica numa thread própria que manda as amostras já em 16 kHz mono;
+/// o resto do modo ao vivo lê quadros como lê do `parec` no Linux.
+#[cfg(target_os = "macos")]
+mod mic_mac {
+    use super::{QUADRO, TAXA};
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    use cpal::{FromSample, SizedSample};
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    };
+    use std::time::Duration;
+
+    pub struct Mic {
+        rx: mpsc::Receiver<Vec<i16>>,
+        buf: Vec<i16>,
+        parar: Arc<AtomicBool>,
+    }
+
+    impl Drop for Mic {
+        fn drop(&mut self) {
+            self.parar.store(true, Ordering::SeqCst);
+        }
+    }
+
+    impl Mic {
+        /// Um quadro de 30 ms (None: o microfone parou de mandar áudio).
+        pub fn quadro(&mut self) -> Option<Vec<i16>> {
+            while self.buf.len() < QUADRO {
+                self.buf.extend(self.rx.recv_timeout(Duration::from_secs(2)).ok()?);
+            }
+            Some(self.buf.drain(..QUADRO).collect())
+        }
+    }
+
+    pub fn abrir() -> Result<Mic, String> {
+        let (tx, rx) = mpsc::channel();
+        let (pronto_tx, pronto_rx) = mpsc::channel::<Result<(), String>>();
+        let parar = Arc::new(AtomicBool::new(false));
+        let p = parar.clone();
+        std::thread::spawn(move || {
+            let stream = match abrir_stream(tx) {
+                Ok(s) => s,
+                Err(e) => {
+                    let _ = pronto_tx.send(Err(e));
+                    return;
+                }
+            };
+            let _ = pronto_tx.send(Ok(()));
+            while !p.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            drop(stream);
+        });
+        pronto_rx.recv().map_err(|_| "o microfone não abriu".to_string())??;
+        Ok(Mic { rx, buf: Vec::new(), parar })
+    }
+
+    fn abrir_stream(tx: mpsc::Sender<Vec<i16>>) -> Result<cpal::Stream, String> {
+        let dev = cpal::default_host().default_input_device().ok_or("nenhum microfone encontrado")?;
+        let cfg = dev.default_input_config().map_err(|e| format!("microfone: {e}"))?;
+        let canais = cfg.channels() as usize;
+        let conv = Conversor::new(cfg.sample_rate().0, TAXA);
+        let sc: cpal::StreamConfig = cfg.clone().into();
+        let stream = match cfg.sample_format() {
+            cpal::SampleFormat::F32 => construir::<f32>(&dev, &sc, canais, conv, tx),
+            cpal::SampleFormat::I16 => construir::<i16>(&dev, &sc, canais, conv, tx),
+            cpal::SampleFormat::I32 => construir::<i32>(&dev, &sc, canais, conv, tx),
+            cpal::SampleFormat::U16 => construir::<u16>(&dev, &sc, canais, conv, tx),
+            f => return Err(format!("formato do microfone não suportado: {f:?}")),
+        }?;
+        stream.play().map_err(|e| format!("microfone: {e}"))?;
+        Ok(stream)
+    }
+
+    fn construir<T>(dev: &cpal::Device, sc: &cpal::StreamConfig, canais: usize, mut conv: Conversor, tx: mpsc::Sender<Vec<i16>>) -> Result<cpal::Stream, String>
+    where
+        T: SizedSample,
+        f32: FromSample<T>,
+    {
+        dev.build_input_stream(
+            sc,
+            move |d: &[T], _: &cpal::InputCallbackInfo| {
+                let mono: Vec<f32> = d.chunks(canais.max(1)).map(|c| c.iter().map(|&x| x.to_sample::<f32>()).sum::<f32>() / c.len() as f32).collect();
+                let _ = tx.send(conv.empurrar(&mono));
+            },
+            |e| eprintln!("[coliseu] microfone: {e}"),
+            None,
+        )
+        .map_err(|e| format!("microfone: {e}"))
+    }
+
+    /// Reamostragem linear contínua entre blocos (taxa do microfone → 16 kHz).
+    pub struct Conversor {
+        passo: f64,
+        /// Posição da próxima amostra de saída, em amostras de entrada do bloco atual.
+        pos: f64,
+        /// Última amostra do bloco anterior (índice -1 do bloco atual).
+        ultimo: f32,
+    }
+
+    impl Conversor {
+        pub fn new(de: u32, para: u32) -> Self {
+            Conversor { passo: de as f64 / para as f64, pos: 0.0, ultimo: 0.0 }
+        }
+
+        pub fn empurrar(&mut self, mono: &[f32]) -> Vec<i16> {
+            let n = mono.len();
+            let mut out = Vec::with_capacity((n as f64 / self.passo) as usize + 1);
+            if n == 0 {
+                return out;
+            }
+            while self.pos < (n - 1) as f64 {
+                let i = self.pos.floor();
+                let f = (self.pos - i) as f32;
+                let i = i as isize;
+                let a = if i < 0 { self.ultimo } else { mono[i as usize] };
+                let b = mono[(i + 1) as usize];
+                out.push(((a + (b - a) * f).clamp(-1.0, 1.0) * 32767.0) as i16);
+                self.pos += self.passo;
+            }
+            self.pos -= n as f64;
+            self.ultimo = mono[n - 1];
+            out
+        }
     }
 }
 
@@ -465,6 +605,23 @@ mod tests {
 
     fn rodar(det: &mut Detector, pcm: &[i16]) -> Vec<Vec<i16>> {
         pcm.chunks(QUADRO).filter_map(|q| det.empurrar(q)).collect()
+    }
+
+    /// 48 kHz → 16 kHz: um terço das amostras, contínuo entre blocos de tamanhos
+    /// quaisquer, e um tom de 440 Hz continua com a mesma frequência.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn microfone_do_mac_reamostra_para_16k() {
+        let mut c = super::mic_mac::Conversor::new(48_000, 16_000);
+        let tom: Vec<f32> = (0..48_000).map(|i| (i as f32 * 440.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.5).collect();
+        let mut out = Vec::new();
+        for bloco in tom.chunks(517) {
+            out.extend(c.empurrar(bloco));
+        }
+        assert!((out.len() as i64 - 16_000).abs() <= 2, "{} amostras", out.len());
+        // Cruzamentos por zero subindo ≈ 440 em 1 s.
+        let subidas = out.windows(2).filter(|w| w[0] < 0 && w[1] >= 0).count();
+        assert!((subidas as i64 - 440).abs() <= 2, "{subidas} subidas");
     }
 
     #[test]

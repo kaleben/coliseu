@@ -54,6 +54,7 @@ const estado = () => invoke<EstadoVoz>("voz_estado");
 export const estadoVoz = estado;
 const mb = (b: number) => `${Math.max(1, Math.round(b / 1e6))} MB`;
 const noLinux = () => /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+const noMac = () => /Mac OS X/.test(navigator.userAgent) && !/iPhone|iPad/.test(navigator.userAgent);
 
 /** Terminais com a leitura ligada (até fechar o app). */
 const lendo = new Set<string>();
@@ -217,7 +218,7 @@ export const recursoVoz: Recurso = {
   },
   icone: "volume",
   padrao: false,
-  disponivel: () => !!api.native && noLinux(),
+  disponivel: () => !!api.native && (noLinux() || noMac()),
   botao: { ordem: 35, html: botao },
   acao(act) {
     if (act === "vivo") {
@@ -274,7 +275,7 @@ function linhaVoz(id: string, titulo: string, detalhe: string, extras: string) {
 }
 
 function htmlVoz(e: EstadoVoz, catalogo: VozCatalogo[] | null, idioma: string) {
-  const audio = { pulse: "PulseAudio", pipewire: "PipeWire", alsa: "ALSA" }[e.audio ?? ""] ?? null;
+  const audio = { pulse: "PulseAudio", pipewire: "PipeWire", alsa: "ALSA", mac: "macOS" }[e.audio ?? ""] ?? null;
   const instaladas = e.vozes
     .map((v) =>
       linhaVoz(
@@ -286,7 +287,8 @@ function htmlVoz(e: EstadoVoz, catalogo: VozCatalogo[] | null, idioma: string) {
       ),
     )
     .join("");
-  const sistema = e.sistema ? linhaVoz(SISTEMA, t("Voz do sistema"), t("speech-dispatcher (spd-say) · robótica, sem download"), "") : "";
+  const sistemaDetalhe = noMac() ? t("Luciana, do macOS · sem download") : t("speech-dispatcher (spd-say) · robótica, sem download");
+  const sistema = e.sistema ? linhaVoz(SISTEMA, t("Voz do sistema"), sistemaDetalhe, "") : "";
   const tem = new Set(e.vozes.map((v) => v.id));
   const idiomas = catalogo ? [...new Map(catalogo.map((v) => [v.idioma, v.idiomaNome])).entries()].sort((a, b) => a[1].localeCompare(b[1])) : [];
   const doIdioma = catalogo?.filter((v) => v.idioma === idioma) ?? [];

@@ -1,6 +1,8 @@
 //! Gravar etapas: prints da janela ativa quando algo muda, para o Claude abrir
 //! só o que precisar. Gatilhos no modelo do Screenpipe, filtro de repetidos por
 //! dHash. Ver docs/GRAVACAO_SPEC.md.
+#[cfg(target_os = "macos")]
+mod mac;
 #[cfg(target_os = "linux")]
 mod x11;
 
@@ -131,6 +133,8 @@ pub struct Painel {
 /// Telas congeladas enquanto o painel está aberto.
 struct Preparo {
     tela: image::RgbImage,
+    /// Pixel (0,0) de `tela` na área dos monitores (no Mac pode ser negativo).
+    origem: (i32, i32),
     monitores: Vec<Monitor>,
     painel: usize,
     escolher: bool,
@@ -225,7 +229,7 @@ pub fn preparar(app: &AppHandle, escolher: bool) -> Result<(), String> {
         monitores.push(Monitor { x: 0, y: 0, w: tela.width() as i32, h: tela.height() as i32 });
     }
     let painel = monitores.iter().position(|m| mx >= m.x && mx < m.x + m.w && my >= m.y && my < m.y + m.h).unwrap_or(0);
-    *PREPARO.lock() = Some(Preparo { tela, monitores: monitores.clone(), painel, escolher });
+    *PREPARO.lock() = Some(Preparo { tela, origem: (0, 0), monitores: monitores.clone(), painel, escolher });
     for (i, m) in monitores.iter().enumerate() {
         let url = tauri::WebviewUrl::App(format!("gravar.html?m={i}").into());
         let janela = tauri::WebviewWindowBuilder::new(app, format!("gravar-{i}"), url)
@@ -258,7 +262,53 @@ pub fn preparar(app: &AppHandle, escolher: bool) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(target_os = "linux"))]
+/// macOS: só a escolha da área da visão (Tela ou Seleção); gravar etapas ainda é do Linux.
+#[cfg(target_os = "macos")]
+pub fn preparar(app: &AppHandle, escolher: bool) -> Result<(), String> {
+    if !escolher {
+        return Err(tr("a gravação de etapas ainda só funciona no Linux (X11)"));
+    }
+    if PREPARO.lock().is_some() {
+        return Ok(());
+    }
+    mac::permissao()?;
+    let ms = mac::monitores(app);
+    if ms.is_empty() {
+        return Err("nenhum monitor encontrado".into());
+    }
+    let (tela, origem) = mac::tudo(&ms)?;
+    let monitores: Vec<Monitor> = ms.iter().map(|(m, _)| *m).collect();
+    // O painel de botões fica no monitor do mouse.
+    let painel = app
+        .cursor_position()
+        .ok()
+        .and_then(|c| monitores.iter().position(|m| c.x >= m.x as f64 && c.x < (m.x + m.w) as f64 && c.y >= m.y as f64 && c.y < (m.y + m.h) as f64))
+        .unwrap_or(0);
+    *PREPARO.lock() = Some(Preparo { tela, origem, monitores: monitores.clone(), painel, escolher });
+    for (i, (m, esc)) in ms.iter().enumerate() {
+        let url = tauri::WebviewUrl::App(format!("gravar.html?m={i}").into());
+        // O construtor usa pontos (pixel ÷ escala do monitor).
+        let janela = tauri::WebviewWindowBuilder::new(app, format!("gravar-{i}"), url)
+            .title(tr("Coliseu — gravar etapas"))
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .position(m.x as f64 / esc, m.y as f64 / esc)
+            .inner_size(m.w as f64 / esc, m.h as f64 / esc)
+            .focused(i == painel)
+            .visible(false)
+            .background_color(tauri::window::Color(0, 0, 0, 255))
+            .build();
+        if let Err(e) = janela {
+            cancelar(app);
+            return Err(crate::i18n::trf("não deu para abrir o painel: {e}", &[("e", &e)]));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub fn preparar(_app: &AppHandle, _escolher: bool) -> Result<(), String> {
     Err(tr("a gravação de etapas ainda só funciona no Linux (X11)"))
 }
@@ -284,6 +334,11 @@ pub fn cancelar(app: &AppHandle) {
 pub fn mostrar(app: &AppHandle, monitor: usize) {
     if let Some(j) = app.get_webview_window(&format!("gravar-{monitor}")) {
         let _ = j.show();
+        // No Mac, a tela cheia normal abre um Space novo (com animação); a "simples" cobre
+        // o monitor na hora, por cima da barra de menus e do Dock.
+        #[cfg(target_os = "macos")]
+        let _ = j.set_simple_fullscreen(true);
+        #[cfg(not(target_os = "macos"))]
         let _ = j.set_fullscreen(true);
         if PREPARO.lock().as_ref().is_some_and(|p| p.painel == monitor) {
             let _ = j.set_focus();
@@ -305,8 +360,9 @@ pub fn fundo(monitor: usize) -> Result<Vec<u8>, String> {
         let p = p.as_ref().ok_or_else(|| tr("o painel já foi fechado"))?;
         let m = *p.monitores.get(monitor).ok_or_else(|| tr("monitor inexistente"))?;
         let (w, h) = (p.tela.width() as i32, p.tela.height() as i32);
-        let (x0, y0) = (m.x.clamp(0, w), m.y.clamp(0, h));
-        let (x1, y1) = ((m.x + m.w).clamp(0, w), (m.y + m.h).clamp(0, h));
+        let (mx, my) = (m.x - p.origem.0, m.y - p.origem.1);
+        let (x0, y0) = (mx.clamp(0, w), my.clamp(0, h));
+        let (x1, y1) = ((mx + m.w).clamp(0, w), (my + m.h).clamp(0, h));
         image::imageops::crop_imm(&p.tela, x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32).to_image()
     };
     use image::ImageEncoder;
@@ -604,7 +660,19 @@ pub fn print_vivo(area: Area) -> Result<PrintVivo, String> {
     guardar_vivo(img)
 }
 
-#[cfg(not(target_os = "linux"))]
+/// macOS: Tela ou Seleção (o modo Janela ainda é do Linux).
+#[cfg(target_os = "macos")]
+pub fn print_vivo(area: Area) -> Result<PrintVivo, String> {
+    match area {
+        Area::Janela => Err("no Mac a visão usa Tela ou Seleção (o modo Janela ainda é do Linux)".into()),
+        Area::Retangulo { x, y, w, h, .. } => {
+            mac::permissao()?;
+            guardar_vivo(mac::ret(x, y, w, h)?)
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub fn print_vivo(_area: Area) -> Result<PrintVivo, String> {
     Err("a visão ainda só funciona no Linux (X11)".into())
 }

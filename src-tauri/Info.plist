@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>O ditado por voz do Claude Code (/voice) grava o microfone pelos terminais do Coliseu.</string>
+  <string>O modo ao vivo do Coliseu ouve o que você fala ao Claude, e o ditado por voz do Claude Code (/voice) grava o microfone pelos terminais.</string>
 </dict>
 </plist>

@@ -25,6 +25,8 @@ const svg = (i: Parameters<typeof createElement>[0], s = 30) => {
 };
 
 let info: Painel;
+/** No Mac ainda não há o modo Janela (acompanhar a janela em foco): só Seleção e Tela. */
+const MAC = /Mac OS X/.test(navigator.userAgent);
 let est: Estado = { modo: lerModo(), ret: null };
 let arrasto: { x: number; y: number } | null = null;
 let iniciando = false;
@@ -32,7 +34,7 @@ let iniciando = false;
 function lerModo(): Modo {
   try {
     const m = localStorage.getItem(MODO_KEY);
-    if (m === "selecao" || m === "tela" || m === "janela") return m;
+    if (m === "selecao" || m === "tela" || (m === "janela" && !MAC)) return m;
   } catch {
     /* sem armazenamento: começa em Seleção */
   }
@@ -80,7 +82,7 @@ function painelHtml() {
     <div class="modos">
       ${modo("selecao", svg(SquareDashed), t("Seleção"))}
       ${modo("tela", svg(Monitor), t("Tela"))}
-      ${modo("janela", svg(AppWindow), t("Janela"))}
+      ${MAC ? "" : modo("janela", svg(AppWindow), t("Janela"))}
     </div>
     <div class="rodape">
       <p class="dica"></p>

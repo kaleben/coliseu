@@ -61,7 +61,7 @@ fn now_ms() -> u64 {
 /// Muda a cada alteração de grupos/terminais/configurações (não de layout):
 /// desktop e celular comparam para saber quando recarregar.
 /// Para quem não recebe o AppHandle (ex.: settings_save, chamado também pelo acesso remoto).
-static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+pub(crate) static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
 
 /// Ctrl+Shift+G de qualquer programa grava/para as etapas: registrado só com o
 /// recurso "Gravar etapas" ligado; desligado, o atalho fica livre para outros programas.
