@@ -43,10 +43,22 @@ const CONFIG_DIR_VAR: &str = "CLAUDE_CONFIG_DIR";
 
 /// Variáveis de ambiente de conta para o terminal (ou chat) `term_id`.
 pub fn term_env(term_id: &str) -> Vec<(String, String)> {
-    if let Some(dir) = term_target(term_id).and_then(|id| config_dir_of(&id)) {
+    let target = term_target(term_id);
+    if let Some(dir) = target.as_deref().and_then(config_dir_of) {
         return vec![(CONFIG_DIR_VAR.to_owned(), dir.to_string_lossy().into_owned())];
     }
-    vec![(ENV_VAR.to_owned(), term_link_path(term_id).to_string_lossy().into_owned())]
+    let mut env = vec![(ENV_VAR.to_owned(), term_link_path(term_id).to_string_lossy().into_owned())];
+    // Conta diferente da global: o token vem do item do terminal, mas e-mail/org
+    // (/status, conectores) vêm do .claude.json — que precisa ser o da conta.
+    // Só no macOS por enquanto.
+    if let Some(pid) = target.filter(|id| KEYCHAIN && Some(id) != active_id().as_ref()) {
+        match overlay_home(&pid) {
+            Ok(Some(dir)) => env.push((CONFIG_DIR_VAR.to_owned(), dir.to_string_lossy().into_owned())),
+            Ok(None) => {}
+            Err(e) => eprintln!("[coliseu] pasta da conta {pid} falhou: {e}"),
+        }
+    }
+    env
 }
 const CLIENT_ID: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
 const TOKEN_URL: &str = "https://platform.claude.com/v1/oauth/token";
@@ -788,6 +800,94 @@ fn term_target(term_id: &str) -> Option<String> {
     t.file_name()?.to_str().map(str::to_owned)
 }
 
+// ---------- Pasta do Claude por conta ----------
+//
+// O ~/.claude.json é um só, com o `oauthAccount` da conta global. Terminal de
+// outra conta recebe $CLAUDE_CONFIG_DIR = homes/<conta>: symlinks para tudo do
+// ~/.claude (settings, skills, plugins, projects...) menos o que é da conta, e
+// um .claude.json próprio, refeito do global a cada terminal aberto.
+// O token continua vindo de $CLAUDE_SECURESTORAGE_CONFIG_DIR (tem precedência).
+
+/// Entradas do ~/.claude que são da conta/org: não são compartilhadas.
+const OVERLAY_SKIP: &[&str] = &[CREDS, "remote-settings", "policy-limits", "mcp-needs-auth-cache", "daemon"];
+
+/// Chaves do .claude.json que são da conta: ficam com o valor da pasta da conta.
+const ACCOUNT_KEYS: &[&str] = &[
+    "oauthAccount",
+    "userID",
+    "cachedGrowthBookFeatures",
+    "cachedExtraUsageDisabledReason",
+    "hasAvailableSubscription",
+    "groveConfigCache",
+    "overageCreditGrantCache",
+    "penguinModeOrgEnabled",
+    "claudeAiMcpEverConnected",
+    "subscriptionNoticeCount",
+    "mcpNeedsAuthNoticed",
+];
+
+fn homes_dir() -> PathBuf {
+    base().join("homes")
+}
+
+/// .claude.json da conta: o global, com as chaves da conta vindas de `local`,
+/// os projetos que só a pasta da conta conhece e o `oauthAccount` do perfil.
+fn merge_claude_json(global: &Value, local: Option<&Value>, oauth: &Value) -> Value {
+    let mut out = global.clone();
+    let Some(obj) = out.as_object_mut() else { return out };
+    for k in ACCOUNT_KEYS {
+        obj.remove(*k);
+        if let Some(v) = local.and_then(|l| l.get(*k)) {
+            obj.insert((*k).to_owned(), v.clone());
+        }
+    }
+    if let Some(lp) = local.and_then(|l| l["projects"].as_object()) {
+        let gp = obj.entry("projects").or_insert_with(|| Value::Object(Default::default()));
+        if let Some(gp) = gp.as_object_mut() {
+            for (k, v) in lp {
+                gp.entry(k.clone()).or_insert_with(|| v.clone());
+            }
+        }
+    }
+    obj.insert("oauthAccount".into(), oauth.clone());
+    out
+}
+
+/// Monta (ou atualiza) homes/<pid>. `None` = perfil sem `oauthAccount` (nada a corrigir).
+fn overlay_home(pid: &str) -> anyhow::Result<Option<PathBuf>> {
+    let Some(prof) = list().into_iter().find(|p| p.id == pid) else { return Ok(None) };
+    if prof.oauth_account.is_null() {
+        return Ok(None);
+    }
+    let dir = homes_dir().join(pid);
+    fs::create_dir_all(&dir)?;
+    let src = home().join(".claude");
+    for e in fs::read_dir(&src).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let link = dir.join(&name);
+        if OVERLAY_SKIP.iter().any(|s| name.starts_with(s)) || fs::symlink_metadata(&link).is_ok() {
+            continue;
+        }
+        // Dois terminais abrindo juntos podem criar o mesmo link: o segundo só ignora.
+        if let Err(e) = symlink(e.path(), &link) {
+            if e.kind() != std::io::ErrorKind::AlreadyExists {
+                return Err(e.into());
+            }
+        }
+    }
+    let file = dir.join(".claude.json");
+    let local = read_json(&file);
+    let global = read_json(&claude_json()).unwrap_or_else(|| serde_json::json!({}));
+    let merged = merge_claude_json(&global, local.as_ref(), &prof.oauth_account);
+    if local.as_ref() != Some(&merged) {
+        let tmp = file.with_extension(format!("tmp{}", std::process::id()));
+        fs::write(&tmp, serde_json::to_vec_pretty(&merged)?)?;
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))?;
+        fs::rename(tmp, &file)?;
+    }
+    Ok(Some(dir))
+}
+
 /// termId → conta cujas credenciais estão no item do terminal (macOS).
 /// Vazio ao abrir o app: aí vale "o mais novo vence", porque o link não mudou.
 static TERM_SEEN: std::sync::LazyLock<parking_lot::Mutex<std::collections::HashMap<String, String>>> =
@@ -848,11 +948,15 @@ enum TermSync {
 ///
 /// Um `/login` com outra conta dentro do terminal deixa no item um token mais novo
 /// de outra conta; copiá-lo ("o mais novo vence") trocava a conta do perfil sem
-/// aviso. Esse token fica só no terminal.
+/// aviso. Esse token nunca vai para o perfil, e o terminal volta para a conta
+/// fixada nele (senão seguiria usando a outra conta).
 fn term_sync_action(term: Option<&Value>, prof: &Value, switched: bool, owner: Option<bool>) -> TermSync {
     let Some(t) = term.filter(|_| !switched) else { return TermSync::ParaTerminal };
-    if t == prof || owner == Some(false) {
+    if t == prof {
         return TermSync::Nada;
+    }
+    if owner == Some(false) {
+        return TermSync::ParaTerminal;
     }
     if expires_at(t) <= expires_at(prof) {
         return TermSync::ParaTerminal;
@@ -1323,8 +1427,39 @@ mod owner_tests {
 
     #[test]
     fn terminal_mais_novo_de_outra_conta_nao_toca_o_perfil() {
-        assert_eq!(term_sync_action(Some(&creds("b", 2)), &creds("a", 1), false, Some(false)), TermSync::Nada);
-        assert_eq!(term_sync_action(Some(&creds("b", 1)), &creds("a", 2), false, Some(false)), TermSync::Nada);
+        // Nunca ParaPerfil: o item do terminal volta para a conta dele.
+        assert_eq!(term_sync_action(Some(&creds("b", 2)), &creds("a", 1), false, Some(false)), TermSync::ParaTerminal);
+        assert_eq!(term_sync_action(Some(&creds("b", 1)), &creds("a", 2), false, Some(false)), TermSync::ParaTerminal);
+    }
+
+    #[test]
+    fn claude_json_of_account() {
+        use serde_json::json;
+        let global = json!({
+            "oauthAccount": { "emailAddress": "global@x" },
+            "userID": "g",
+            "theme": "dark",
+            "projects": { "/a": { "trusted": true } },
+        });
+        let local = json!({
+            "oauthAccount": { "emailAddress": "velho@x" },
+            "userID": "l",
+            "theme": "light",
+            "projects": { "/a": { "trusted": false }, "/b": { "trusted": true } },
+        });
+        let oauth = json!({ "emailAddress": "conta@x" });
+
+        let m = merge_claude_json(&global, Some(&local), &oauth);
+        assert_eq!(m["oauthAccount"], oauth);
+        assert_eq!(m["userID"], "l"); // da conta
+        assert_eq!(m["theme"], "dark"); // preferência: a global vence
+        assert_eq!(m["projects"]["/a"]["trusted"], true);
+        assert_eq!(m["projects"]["/b"]["trusted"], true); // só a pasta da conta conhecia
+
+        // Primeira vez: nada da conta global vaza para a pasta da conta.
+        let m = merge_claude_json(&global, None, &oauth);
+        assert_eq!(m["oauthAccount"], oauth);
+        assert!(m.get("userID").is_none());
     }
 
     #[test]

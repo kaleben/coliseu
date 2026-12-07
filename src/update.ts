@@ -2,6 +2,7 @@
 import { api, type UpdateInfo, type UpdateProgress } from "./transport";
 import { esc } from "./labels";
 import { localized, t } from "./i18n";
+import { playAurora } from "./aurora";
 
 const DISMISS_KEY = "coliseu-update-dismissed";
 const FIRST_CHECK = 20_000;
@@ -112,7 +113,7 @@ function ready() {
     if (act === "later") hide();
     if (act === "restart") {
       c.querySelector<HTMLButtonElement>("[data-act=restart]")!.disabled = true;
-      api.updateRestart().catch((err) => failed(String(err)));
+      void playAurora().then(() => api.updateRestart().catch((err) => failed(String(err))));
     }
   };
 }
