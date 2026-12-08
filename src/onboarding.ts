@@ -55,7 +55,7 @@ let at = 0;
 let check: SetupCheck = { tools: [], tsRunning: false, tsHttps: false, tsOperator: false, tsPhones: [], voice: false, home: "" };
 let projects: string[] = [];
 let created: Group[] = [];
-let draft = { name: "", path: "~/", color: COLORS[0] };
+let draft = { name: "", path: "~/", color: COLORS[0], account: "" };
 let remoteOn = false;
 let phoneUrl = "";
 let accounts: Account[] = [];
@@ -289,6 +289,7 @@ function group(el: HTMLElement) {
       ${free.length ? `<div class="ob-field"><label>${t("Projetos com git neste PC (toque para usar)")}</label><div class="ob-sugg">${free.map((f) => `<button type="button" class="${f === draft.path ? "on" : ""}" data-f="${esc(f)}">${esc(f.split("/").pop()!)}</button>`).join("")}</div></div>` : ""}
       <div class="ob-field"><label for="ob-path">${t("Pasta")}</label><div class="ob-folder"><input class="ob-input mono" id="ob-path" autocomplete="off" spellcheck="false"><button class="ob-btn" type="button" data-pick>📁 ${t("Escolher pasta…")}</button></div></div>
       <div class="ob-field"><label for="ob-name">${t("Nome do grupo")}</label><input class="ob-input" id="ob-name" autocomplete="off" placeholder="${t("ex.: Empresa, Pessoal, Cliente X")}"></div>
+      ${accounts.length ? `<div class="ob-field"><label>${t("Conta do Claude deste grupo")}</label><div class="ob-sugg">${accounts.map((a) => `<button type="button" class="${a.id === draft.account ? "on" : ""}" data-a="${esc(a.id)}">${esc(a.alias || a.label)}</button>`).join("")}</div></div>` : ""}
       <div class="ob-field"><label>${t("Cor")}</label><div class="ob-swatches">${COLORS.map((c) => `<button type="button" aria-label="${t("Cor {color}", { color: c })}" data-c="${c}" style="background:${c}" class="${c === draft.color ? "on" : ""}"></button>`).join("")}</div></div>
       <div class="ob-err"></div>
       <div class="ob-row"><button class="ob-btn primary" type="button" data-add>${t("Criar grupo")}</button></div>
@@ -314,6 +315,10 @@ function group(el: HTMLElement) {
     draft.name = draft.path.split("/").pop()!;
     paint();
   }));
+  form.querySelectorAll<HTMLElement>("[data-a]").forEach((b) => (b.onclick = () => {
+    draft.account = b.dataset.a!;
+    form.querySelectorAll("[data-a]").forEach((x) => x.classList.toggle("on", x === b));
+  }));
   form.querySelectorAll<HTMLElement>("[data-c]").forEach((b) => (b.onclick = () => {
     draft.color = b.dataset.c!;
     form.querySelectorAll("[data-c]").forEach((x) => x.classList.toggle("on", x === b));
@@ -321,12 +326,16 @@ function group(el: HTMLElement) {
   $("[data-add]", form).onclick = async () => {
     const n = draft.name.trim();
     if (!n) return name.focus();
+    if (accounts.length && !draft.account) {
+      $(".ob-err", form).textContent = t("Escolha a conta do Claude deste grupo.");
+      return;
+    }
     const g: Group = {
       id: n.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-" + Math.random().toString(36).slice(2, 6),
       name: n,
       cwd: draft.path.trim() || "~/",
       color: draft.color,
-      account: null,
+      account: draft.account || null,
     };
     try {
       await api.groupUpsert(g);
@@ -334,7 +343,7 @@ function group(el: HTMLElement) {
       if (!created.length && host.groups().some((x) => x.id === "projetos")) await api.groupDelete("projetos").catch(() => {});
       created.push(g);
       await host.reload();
-      draft = { name: "", path: "~/", color: COLORS[(COLORS.indexOf(g.color) + 1) % COLORS.length] };
+      draft = { name: "", path: "~/", color: COLORS[(COLORS.indexOf(g.color) + 1) % COLORS.length], account: "" };
       paint();
     } catch (e) {
       $(".ob-err", form).textContent = String(e);
@@ -734,7 +743,7 @@ export async function openOnboarding(h0: OnboardingHost) {
   steps = allSteps.filter((s) => s.id !== "navegador" || ligado("navegador"));
   at = 0;
   created = [];
-  draft = { name: "", path: "~/", color: COLORS[0] };
+  draft = { name: "", path: "~/", color: COLORS[0], account: "" };
   root = document.createElement("div");
   root.className = "onboarding";
   root.innerHTML = `

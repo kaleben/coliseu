@@ -24,6 +24,7 @@ mod prs;
 mod pty;
 mod push;
 mod remote;
+mod shell;
 mod snapshot;
 mod tmux;
 mod vigia;
@@ -101,13 +102,14 @@ fn state_version() -> u64 {
 
 /// Alinha a config com as sessões que realmente existem no tmux.
 fn reconcile(cfg: &mut Config) {
+    apply_group_accounts(cfg);
     // Sessões que sumiram (reboot): restaura a partir do snapshot, se houver.
     let before = tmux::list_sessions();
     for t in cfg.terminals.iter().filter(|t| !before.contains(&tmux::session_name(&t.id))) {
         if !snapshot::has_snapshot(&t.id) || accounts::set_term_account(&t.id, t.account.as_deref()).is_err() {
             continue;
         }
-        let env = accounts::term_env(&t.id);
+        let env = shell::term_env(&t.id);
         snapshot::restore(&t.id, &t.cwd, &env);
     }
     let live = tmux::list_sessions();
@@ -131,6 +133,7 @@ fn reconcile(cfg: &mut Config) {
             });
         }
     }
+    apply_group_accounts(cfg);
 }
 
 #[tauri::command]
@@ -139,7 +142,8 @@ fn state_get(st: State<AppState>) -> Config {
     let before = serde_json::to_string(&cfg.terminals).unwrap_or_default();
     reconcile(&mut cfg);
     let ids = cfg.terminals.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
-    accounts::prune_terms(&ids);
+    let with_procs: Vec<String> = ids.iter().cloned().chain(cfg.procs.iter().map(|p| p.id.clone())).collect();
+    accounts::prune_terms(&with_procs);
     snapshot::prune(&ids);
     // Só grava (e muda a versão) se algo mudou de fato.
     if serde_json::to_string(&cfg.terminals).unwrap_or_default() != before {
@@ -150,23 +154,15 @@ fn state_get(st: State<AppState>) -> Config {
 
 /// Leva a nova conta do grupo aos terminais dele que não foram fixados em outra
 /// conta: os que seguem a global (`None`) e os que estavam na conta antiga do grupo.
-/// `movable(conta_atual)` veta terminais que não podem trocar em funcionamento
-/// (conta com pasta própria do Claude: só num terminal novo).
 /// Devolve `(id, conta)` dos terminais alterados.
-fn retarget_group_terms(
-    cfg: &mut Config,
-    group_id: &str,
-    old: Option<&str>,
-    new: Option<&str>,
-    movable: impl Fn(Option<&str>) -> bool,
-) -> Vec<(String, Option<String>)> {
+fn retarget_group_terms(cfg: &mut Config, group_id: &str, old: Option<&str>, new: Option<&str>) -> Vec<(String, Option<String>)> {
     if old == new {
         return Vec::new();
     }
     let mut changed = Vec::new();
     for t in cfg.terminals.iter_mut().filter(|t| t.group_id == group_id) {
         let cur = t.account.as_deref();
-        if cur != new && (cur.is_none() || cur == old) && movable(cur) {
+        if cur != new && (cur.is_none() || cur == old) {
             t.account = new.map(str::to_owned);
             changed.push((t.id.clone(), t.account.clone()));
         }
@@ -175,7 +171,10 @@ fn retarget_group_terms(
 }
 
 #[tauri::command]
-fn group_upsert(st: State<AppState>, group: Group) -> Config {
+fn group_upsert(st: State<AppState>, group: Group) -> Res<Config> {
+    if group_allowed(&group).is_empty() && !accounts::list().is_empty() {
+        return Err(tr("Escolha a conta deste projeto: cada projeto usa só a conta dele."));
+    }
     let mut cfg = st.cfg.lock();
     let old = cfg.groups.iter().find(|g| g.id == group.id).map(|g| g.account.clone());
     let (gid, new) = (group.id.clone(), group.account.clone().filter(|a| !a.is_empty()));
@@ -186,9 +185,16 @@ fn group_upsert(st: State<AppState>, group: Group) -> Config {
     // Só grupos já existentes: um grupo novo ainda não tem terminais.
     if let Some(old) = old {
         let before: HashMap<String, Option<String>> = cfg.terminals.iter().map(|t| (t.id.clone(), t.account.clone())).collect();
-        // Conta com pasta própria do Claude (CLAUDE_CONFIG_DIR) não troca com o terminal aberto.
-        let dir_new = config_dir_for(new.as_deref());
-        let moved = retarget_group_terms(&mut cfg, &gid, old.as_deref(), new.as_deref(), |cur| config_dir_for(cur) == dir_new);
+        let mut moved = retarget_group_terms(&mut cfg, &gid, old.as_deref(), new.as_deref());
+        moved.extend(enforce_group_accounts(&mut cfg));
+        if let Some(g) = cfg.groups.iter().find(|g| g.id == gid) {
+            let account = group_default(g);
+            for p in cfg.procs.iter().filter(|p| p.group_id == gid && accounts::term_account_path(&p.id).exists()) {
+                if let Err(e) = accounts::set_term_account(&p.id, account.as_deref()) {
+                    eprintln!("[coliseu] conta da janela {} não aplicada: {e}", p.id);
+                }
+            }
+        }
         for (tid, account) in moved {
             // O `claude` já aberto no terminal continua com a conta antiga até ser reiniciado.
             if let Err(e) = accounts::set_term_account(&tid, account.as_deref()) {
@@ -199,8 +205,9 @@ fn group_upsert(st: State<AppState>, group: Group) -> Config {
             }
         }
     }
+    write_scopes(&cfg);
     persist(&cfg);
-    cfg.clone()
+    Ok(cfg.clone())
 }
 
 #[tauri::command]
@@ -212,9 +219,11 @@ fn group_delete(st: State<AppState>, id: String) -> Res<Config> {
     cfg.groups.retain(|g| g.id != id);
     for p in cfg.procs.iter().filter(|p| p.group_id == id) {
         procs::remove(&p.id);
+        accounts::remove_term(&p.id);
     }
     cfg.procs.retain(|p| p.group_id != id);
     notes::remove(&id);
+    write_scopes(&cfg);
     persist(&cfg);
     Ok(cfg.clone())
 }
@@ -249,6 +258,7 @@ fn proc_upsert(st: State<AppState>, mut proc: config::Proc) -> Res<Config> {
 #[tauri::command]
 fn proc_remove(st: State<AppState>, id: String) -> Config {
     procs::remove(&id);
+    accounts::remove_term(&id);
     let mut cfg = st.cfg.lock();
     cfg.procs.retain(|p| p.id != id);
     persist(&cfg);
@@ -257,7 +267,11 @@ fn proc_remove(st: State<AppState>, id: String) -> Config {
 
 #[tauri::command]
 fn proc_start(st: State<AppState>, id: String) -> Res<()> {
-    procs::start(&proc_by_id(&st, &id)?).map_err(err)
+    let p = proc_by_id(&st, &id)?;
+    let account = st.cfg.lock().groups.iter().find(|g| g.id == p.group_id).ok_or_else(|| tr("grupo não encontrado"))?.clone();
+    let account = group_default(&account);
+    accounts::set_term_account(&p.id, account.as_deref()).map_err(err)?;
+    procs::start(&p, &shell::term_env(&p.id)).map_err(err)
 }
 
 #[tauri::command]
@@ -347,7 +361,7 @@ fn term_create(
     // Conta: explícita > padrão do grupo > global (ou a primeira liberada no grupo).
     let account = group_account(&group, account.or(group.account.clone()))?;
     accounts::set_term_account(&id, account.as_deref()).map_err(err)?;
-    let env = accounts::term_env(&id);
+    let env = shell::term_env(&id);
     tmux::new_session(&tmux::session_name(&id), &cwd, &env, None).map_err(err)?;
     // Digitado no shell (não como comando da sessão): ao sair do agente, o terminal continua.
     if let Some(cmd) = start.unwrap_or(false).then(|| startup_cmd(&cfg.settings)).flatten() {
@@ -538,20 +552,100 @@ fn account_remove(st: State<AppState>, id: String) -> Res<AccountsState> {
     Ok(accounts_list())
 }
 
+fn group_allowed(group: &config::Group) -> Vec<String> {
+    let list = if group.accounts.is_empty() { group.account.iter().cloned().collect() } else { group.accounts.clone() };
+    list.into_iter().filter(|a| !a.is_empty()).collect()
+}
+
+fn group_default(group: &config::Group) -> Option<String> {
+    let allowed = group_allowed(group);
+    group.account.clone().filter(|a| allowed.contains(a)).or_else(|| allowed.first().cloned())
+}
+
+fn expand_home(p: &str) -> String {
+    let p = match p.strip_prefix('~') {
+        Some(rest) => config::home().join(rest.trim_start_matches('/')).to_string_lossy().into_owned(),
+        None => p.to_owned(),
+    };
+    let t = p.trim_end_matches('/');
+    if t.is_empty() { "/".into() } else { t.to_owned() }
+}
+
+fn scope_entries(cfg: &Config) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    for g in &cfg.groups {
+        let roots: Vec<&String> = if g.folders.is_empty() { vec![&g.cwd] } else { g.folders.iter().collect() };
+        for acc in group_allowed(g) {
+            for r in &roots {
+                out.push((g.id.clone(), acc.clone(), expand_home(r)));
+            }
+        }
+    }
+    out
+}
+
+fn write_scopes(cfg: &Config) {
+    shell::write_scopes(&scope_entries(cfg));
+}
+
 fn group_account(group: &config::Group, account: Option<String>) -> Res<Option<String>> {
     let account = account.filter(|a| !a.is_empty());
-    if group.accounts.is_empty() {
-        return Ok(account);
+    let allowed = group_allowed(group);
+    if allowed.is_empty() {
+        return match account {
+            Some(_) => Err(tr("essa conta não está liberada neste grupo")),
+            None => Ok(None),
+        };
     }
     match account {
-        Some(a) if group.accounts.contains(&a) => Ok(Some(a)),
+        Some(a) if allowed.contains(&a) => Ok(Some(a)),
         Some(_) => Err(tr("essa conta não está liberada neste grupo")),
-        None => Ok(group.accounts.first().cloned()),
+        None => Ok(group_default(group)),
     }
 }
 
-fn config_dir_for(account: Option<&str>) -> Option<std::path::PathBuf> {
-    account.and_then(accounts::config_dir_of)
+fn enforce_group_accounts(cfg: &mut Config) -> Vec<(String, Option<String>)> {
+    let mut changed = Vec::new();
+    for t in cfg.terminals.iter_mut() {
+        let Some(g) = cfg.groups.iter().find(|g| g.id == t.group_id) else { continue };
+        let allowed = group_allowed(g);
+        let ok = match &t.account {
+            Some(a) => allowed.contains(a),
+            None => allowed.is_empty(),
+        };
+        if ok {
+            continue;
+        }
+        t.account = group_default(g);
+        changed.push((t.id.clone(), t.account.clone()));
+    }
+    changed
+}
+
+static ACCOUNTS_MIGRATED: std::sync::Once = std::sync::Once::new();
+
+fn apply_group_accounts(cfg: &mut Config) {
+    write_scopes(cfg);
+    for (tid, account) in enforce_group_accounts(cfg) {
+        if let Err(e) = accounts::set_term_account(&tid, account.as_deref()) {
+            eprintln!("[coliseu] conta do terminal {tid} não aplicada: {e}");
+        }
+    }
+    let mut all = false;
+    ACCOUNTS_MIGRATED.call_once(|| all = true);
+    if all {
+        for p in cfg.procs.iter().filter(|p| accounts::term_account_path(&p.id).exists()) {
+            let account = cfg.groups.iter().find(|g| g.id == p.group_id).and_then(group_default);
+            if let Err(e) = accounts::set_term_account(&p.id, account.as_deref()) {
+                eprintln!("[coliseu] conta da janela {} não aplicada: {e}", p.id);
+            }
+        }
+    }
+    for t in cfg.terminals.iter().filter(|t| all || !accounts::term_account_path(&t.id).exists()) {
+        if let Err(e) = accounts::set_term_account(&t.id, t.account.as_deref()) {
+            eprintln!("[coliseu] conta do terminal {} não aplicada: {e}", t.id);
+        }
+    }
 }
 
 #[tauri::command]
@@ -560,9 +654,6 @@ fn term_set_account(st: State<AppState>, id: String, account: Option<String>) ->
     let t = cfg.terminals.iter().find(|t| t.id == id).ok_or_else(|| tr("terminal não encontrado"))?.clone();
     let group = cfg.groups.iter().find(|g| g.id == t.group_id).ok_or_else(|| tr("grupo não encontrado"))?;
     let account = group_account(group, account)?;
-    if config_dir_for(t.account.as_deref()) != config_dir_for(account.as_deref()) {
-        return Err(tr("essa conta usa outra pasta do Claude: abra um terminal novo com ela"));
-    }
     accounts::set_term_account(&id, account.as_deref()).map_err(err)?;
     if let Some(t) = cfg.terminals.iter_mut().find(|t| t.id == id) {
         t.account = account;
@@ -1476,7 +1567,7 @@ mod tests {
     #[test]
     fn group_account_reaches_terms_following_global() {
         let mut cfg = cfg_with(vec![term("a", "g", None), term("b", "g", None), term("x", "outro", None)]);
-        let changed = retarget_group_terms(&mut cfg, "g", None, Some("unimed"), |_| true);
+        let changed = retarget_group_terms(&mut cfg, "g", None, Some("unimed"));
         assert_eq!(changed, vec![("a".to_owned(), Some("unimed".to_owned())), ("b".to_owned(), Some("unimed".to_owned()))]);
         assert_eq!(account_of(&cfg, "a"), Some("unimed"));
         assert_eq!(account_of(&cfg, "x"), None, "terminal de outro grupo não muda");
@@ -1485,7 +1576,7 @@ mod tests {
     #[test]
     fn group_account_replaces_previous_group_default() {
         let mut cfg = cfg_with(vec![term("a", "g", Some("r2"))]);
-        let changed = retarget_group_terms(&mut cfg, "g", Some("r2"), Some("unimed"), |_| true);
+        let changed = retarget_group_terms(&mut cfg, "g", Some("r2"), Some("unimed"));
         assert_eq!(changed.len(), 1);
         assert_eq!(account_of(&cfg, "a"), Some("unimed"));
     }
@@ -1493,7 +1584,7 @@ mod tests {
     #[test]
     fn terms_pinned_to_another_account_are_kept() {
         let mut cfg = cfg_with(vec![term("a", "g", Some("pessoal"))]);
-        let changed = retarget_group_terms(&mut cfg, "g", Some("r2"), Some("unimed"), |_| true);
+        let changed = retarget_group_terms(&mut cfg, "g", Some("r2"), Some("unimed"));
         assert!(changed.is_empty());
         assert_eq!(account_of(&cfg, "a"), Some("pessoal"));
     }
@@ -1501,7 +1592,7 @@ mod tests {
     #[test]
     fn clearing_group_account_returns_terms_to_global() {
         let mut cfg = cfg_with(vec![term("a", "g", Some("unimed")), term("b", "g", None)]);
-        let changed = retarget_group_terms(&mut cfg, "g", Some("unimed"), None, |_| true);
+        let changed = retarget_group_terms(&mut cfg, "g", Some("unimed"), None);
         assert_eq!(changed, vec![("a".to_owned(), None)]);
         assert_eq!(account_of(&cfg, "a"), None);
     }
@@ -1509,16 +1600,62 @@ mod tests {
     #[test]
     fn unchanged_group_account_touches_nothing() {
         let mut cfg = cfg_with(vec![term("a", "g", None)]);
-        assert!(retarget_group_terms(&mut cfg, "g", Some("unimed"), Some("unimed"), |_| true).is_empty());
+        assert!(retarget_group_terms(&mut cfg, "g", Some("unimed"), Some("unimed")).is_empty());
         assert_eq!(account_of(&cfg, "a"), None);
     }
 
+    fn group(accounts: &[&str], default: Option<&str>) -> Group {
+        Group {
+            id: "g".into(),
+            name: "g".into(),
+            color: String::new(),
+            cwd: "~/".into(),
+            account: default.map(str::to_owned),
+            accounts: accounts.iter().map(|a| a.to_string()).collect(),
+            folders: Vec::new(),
+        }
+    }
+
     #[test]
-    fn terms_that_cannot_move_are_kept() {
-        // Ex.: a conta nova tem pasta própria do Claude; o terminal aberto fica como está.
-        let mut cfg = cfg_with(vec![term("a", "g", None), term("b", "g", Some("r2"))]);
-        let changed = retarget_group_terms(&mut cfg, "g", Some("r2"), Some("org"), |cur| cur.is_none());
-        assert_eq!(changed, vec![("a".to_owned(), Some("org".to_owned()))]);
-        assert_eq!(account_of(&cfg, "b"), Some("r2"));
+    fn group_with_account_refuses_other_accounts_and_global() {
+        let g = group(&[], Some("jfbr"));
+        assert_eq!(group_account(&g, None).unwrap().as_deref(), Some("jfbr"));
+        assert_eq!(group_account(&g, Some("jfbr".into())).unwrap().as_deref(), Some("jfbr"));
+        assert!(group_account(&g, Some("b4you".into())).is_err());
+    }
+
+    #[test]
+    fn group_without_account_has_no_claude() {
+        let g = group(&[], None);
+        assert_eq!(group_account(&g, None).unwrap(), None);
+        assert!(group_account(&g, Some("b4you".into())).is_err());
+    }
+
+    #[test]
+    fn scopes_use_folders_or_cwd() {
+        let mut cfg = cfg_with(vec![]);
+        let mut a = group(&[], Some("jfbr"));
+        a.folders = vec!["/p/jfbr/app/".into()];
+        let b = Group { id: "b".into(), cwd: "/p".into(), ..group(&[], Some("b4you")) };
+        let c = Group { id: "c".into(), ..group(&[], None) };
+        cfg.groups = vec![a, b, c];
+        let e = |g: &str, a: &str, r: &str| (g.to_owned(), a.to_owned(), r.to_owned());
+        assert_eq!(scope_entries(&cfg), vec![e("g", "jfbr", "/p/jfbr/app"), e("b", "b4you", "/p")]);
+    }
+
+    #[test]
+    fn group_default_must_be_enabled() {
+        let g = group(&["a", "b"], Some("x"));
+        assert_eq!(group_account(&g, None).unwrap().as_deref(), Some("a"));
+        assert_eq!(group_account(&g, None).unwrap(), group_default(&g));
+    }
+
+    #[test]
+    fn terms_outside_group_accounts_are_moved() {
+        let mut cfg = cfg_with(vec![term("a", "g", None), term("b", "g", Some("b4you")), term("c", "g", Some("jfbr")), term("x", "outro", None), term("y", "outro", Some("b4you"))]);
+        cfg.groups = vec![group(&[], Some("jfbr")), Group { id: "outro".into(), ..group(&[], None) }];
+        let changed = enforce_group_accounts(&mut cfg);
+        assert_eq!(changed, vec![("a".to_owned(), Some("jfbr".to_owned())), ("b".to_owned(), Some("jfbr".to_owned())), ("y".to_owned(), None)]);
+        assert_eq!(account_of(&cfg, "x"), None, "grupo sem conta fica sem Claude");
     }
 }

@@ -20,28 +20,29 @@ let projects: Projects | null = null;
 let projectsOpen: string | null = null;
 export const setProjects = (p: Projects) => (projects = p);
 
-function projectsBlock(a: Account, active: boolean) {
+function projectsBlock(a: Account) {
   if (!projects) return "";
   const groups = projects.groups();
-  const mine = groups.filter((g) => g.account === a.id);
+  const allowedIn = (g: Group) => (g.accounts?.length ? g.accounts : g.account ? [g.account] : []).includes(a.id);
+  const mine = groups.filter(allowedIn);
   const open = projectsOpen === a.id;
   const chip = (g: Group) => `<span class="proj-chip"><span class="proj-dot" style="background:${esc(g.color)}"></span>${esc(g.name)}</span>`;
-  const empty = active ? t("Todos os projetos sem conta própria") : a.configDir ? t("Associe a um projeto para usar") : t("Nenhum projeto");
+  const empty = t("Associe a um projeto para usar");
   const summary = mine.length ? mine.map(chip).join("") : `<span class="proj-empty">${empty}</span>`;
   const pick = open
     ? `<div class="proj-pick">${groups
         .map((g) => {
-          const on = g.account === a.id;
+          const on = allowedIn(g);
           const other = g.account && !on ? accountById(g.account) : undefined;
           return `<button type="button" class="proj-pill ${on ? "on" : ""}" data-group="${esc(g.id)}" aria-pressed="${on}"${other ? ` title="${t("Hoje este projeto usa {name}", { name: esc(shortName(other)) })}"` : ""}>
             <span class="proj-dot" style="background:${esc(g.color)}"></span><span>${esc(g.name)}</span>
             ${on ? icon("check", 12) : other ? `<small>${esc(shortName(other))}</small>` : ""}</button>`;
         })
         .join("")}</div>
-      <p class="proj-hint">${t("Os terminais desses projetos passam a usar {name}.", { name: esc(shortName(a)) })}</p>`
+      <p class="proj-hint">${t("{name} fica liberada nesses projetos. Um projeto pode ter várias contas: escolha a de cada terminal no menu dele.", { name: esc(shortName(a)) })}</p>`
     : "";
   return `<div class="proj ${open ? "open" : ""}">
-    <div class="proj-row">${icon("folder", 13)}<span class="proj-label">${active ? t("Global") : t("Projetos")}</span>
+    <div class="proj-row">${icon("folder", 13)}<span class="proj-label">${t("Projetos")}</span>
       <div class="proj-chips">${summary}</div>
       <button class="btn sm" data-act="projects">${open ? t("Concluir") : t("Escolher")}</button></div>${pick}</div>`;
 }
@@ -182,7 +183,7 @@ export function rerenderFooter() {
   renderFooter();
 }
 
-/** Conta fixada no terminal aberto (undefined: sem terminal; null: segue a global). */
+/** Conta do terminal aberto (undefined: sem terminal; null: projeto sem conta). */
 let termAccount: string | null | undefined;
 
 /** A bolinha do rodapé segue o terminal aberto; redesenha só quando a conta muda. */
@@ -192,8 +193,7 @@ export function setTermAccount(id: string | null | undefined) {
   renderFooter();
 }
 
-/** Conta em uso: a do terminal aberto, ou a global se ele não fixa nenhuma (ou não há terminal). */
-const usingId = () => (termAccount && accountById(termAccount) ? termAccount : activeId);
+const usingId = () => (termAccount === undefined ? activeId : termAccount && accountById(termAccount) ? termAccount : null);
 
 const FOOT_KEY = "coliseu-accounts-collapsed";
 let footCollapsed = (() => {
@@ -325,7 +325,7 @@ function renderModalBody() {
               : `<button class="btn sm" data-act="use">${t("Usar")}</button>`}
         </div>
         <div class="acc-bars">${usageBlock(u, true)}</div>
-        ${projectsBlock(a, active)}
+        ${projectsBlock(a)}
       </div>`;
     })
     .join("");
@@ -420,9 +420,8 @@ export async function openAccounts() {
     <div class="shead"><h3>${t("Contas")}</h3>
       <span class="mtools"><button class="icon" data-act="refresh" title="${t("Atualizar uso agora")}">${icon("refresh", 15)}</button>
       <button class="icon" data-act="close" title="${t("Fechar (Esc)")}">${icon("x", 16)}</button></span></div>
-    <p class="hint">${t("“Usar” troca a conta global: vale para todo <code>claude</code> novo, dentro e fora do Coliseu.")}
-      ${t("Em “Projetos”, associe uma conta a grupos: os terminais deles passam a usar essa conta (os fixados em outra conta não mudam).")}
-      ${t("Contas com pasta própria (como <code>~/.claude-trabalho</code>) só valem associadas.")}</p>
+    <p class="hint">${t("Dentro do Coliseu, cada projeto usa só a conta associada a ele, e só nas pastas dele. Projeto sem conta não abre o Claude.")}
+      ${t("“Usar” troca só a conta do <code>claude</code> aberto fora do Coliseu.")}</p>
     <h4 class="sec">Claude</h4>
     <div id="acc-list"></div>
     <div id="acc-add"><button class="btn ghost" data-act="add">${icon("plus", 15)} ${t("Adicionar conta")}</button></div>

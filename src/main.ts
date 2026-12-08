@@ -298,16 +298,16 @@ async function editGroup(g?: Group) {
     { key: "color", label: t("Cor"), value: g?.color ?? "#a855f7", type: "color" },
     {
       key: "accounts",
-      label: t("Contas liberadas neste grupo (nenhuma marcada: todas)"),
+      label: t("Outras contas liberadas neste projeto (nenhuma marcada: só a conta do projeto)"),
       value: (g?.accounts ?? []).join(","),
       type: "checks",
       options: accounts.map(accountOption),
     },
     {
       key: "account",
-      label: t("Conta do grupo (terminais fixados em outra conta não mudam)"),
+      label: t("Conta do projeto (obrigatória: o Claude deste projeto só usa ela)"),
       value: g?.account ?? "",
-      options: [["", t("Seguir a conta global")], ...accounts.map(accountOption)],
+      options: [...(g?.account ? [] : [["", t("Escolha uma conta")] as [string, string]]), ...accounts.map(accountOption)],
     },
   ], g ? t("Remover grupo") : undefined);
   if (r === "extra" && g) {
@@ -331,6 +331,10 @@ async function editGroup(g?: Group) {
     return;
   }
   if (!r || typeof r === "string" || !r.name?.trim()) return;
+  if (accounts.length && !r.account) {
+    toast(t("Escolha a conta deste projeto: cada projeto usa só a conta dele."));
+    return;
+  }
   const allowed = r.accounts ? r.accounts.split(",") : [];
   if (r.account && allowed.length && !allowed.includes(r.account)) allowed.push(r.account);
   const next: Group = {
@@ -343,7 +347,12 @@ async function editGroup(g?: Group) {
     folders: g?.folders ?? [],
   };
   const before = termAccounts();
-  cfg = await api.groupUpsert(next);
+  try {
+    cfg = await api.groupUpsert(next);
+  } catch (e) {
+    toast(String(e));
+    return;
+  }
   render();
   warnAccountMoved(before);
 }
@@ -1304,16 +1313,17 @@ function render() {
 
 type Field = { key: string; label: string; value: string; type?: string; options?: [string, string][] };
 
+const allowedAccounts = (g?: Group): string[] => (g?.accounts?.length ? g.accounts : g?.account ? [g.account] : []);
+
 const accountOption = (a: Account): [string, string] => [a.id, `${shortName(a)} (${a.label})`];
 
 function groupAccounts(g?: Group): Account[] {
-  const allowed = g?.accounts ?? [];
-  return allowed.length ? accounts.filter((a) => allowed.includes(a.id)) : accounts;
+  const allowed = allowedAccounts(g);
+  return accounts.filter((a) => allowed.includes(a.id));
 }
 
 function termAccountOptions(g?: Group): [string, string][] {
-  const opts = groupAccounts(g).map(accountOption);
-  return g?.accounts?.length ? opts : [["", t("Seguir a conta global")], ...opts];
+  return groupAccounts(g).map(accountOption);
 }
 
 function normalizeHex(v: string): string | null {
@@ -1884,14 +1894,16 @@ async function boot() {
     assign: async (accountId, groupIds) => {
       const before = termAccounts();
       for (const g of cfg.groups) {
+        const allowed = allowedAccounts(g);
         const want = groupIds.includes(g.id);
-        if (want === (g.account === accountId)) continue;
-        const allowed = g.accounts ?? [];
-        cfg = await api.groupUpsert({
-          ...g,
-          account: want ? accountId : null,
-          accounts: want && allowed.length && !allowed.includes(accountId) ? [...allowed, accountId] : allowed,
-        });
+        if (want === allowed.includes(accountId)) continue;
+        const next = want ? [...allowed, accountId] : allowed.filter((a) => a !== accountId);
+        const account = want ? g.account || accountId : g.account === accountId ? next[0] ?? null : g.account;
+        try {
+          cfg = await api.groupUpsert({ ...g, account, accounts: next });
+        } catch (e) {
+          toast(String(e));
+        }
       }
       render();
       warnAccountMoved(before);
