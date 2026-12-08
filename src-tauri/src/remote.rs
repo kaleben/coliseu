@@ -545,7 +545,7 @@ async fn handle(app: &AppHandle, conn_id: &str, tx: &mpsc::UnboundedSender<Messa
         "state_get" => to(crate::state_get(st)),
         "state_version" => to(crate::state_version()),
         "terms_status" => to(crate::terms_status().await),
-        "group_upsert" => to(crate::group_upsert(st, arg(&a, "group")?)),
+        "group_upsert" => to(crate::group_upsert(st, arg(&a, "group")?)?),
         "group_delete" => to(crate::group_delete(st, arg(&a, "id")?)?),
         "term_create" => to(crate::term_create(st, arg(&a, "groupId")?, arg(&a, "cwd")?, arg(&a, "title")?, arg(&a, "account")?, arg(&a, "start")?)?),
         "term_kill" => to(crate::term_kill(st, arg(&a, "id")?)),

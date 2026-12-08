@@ -54,10 +54,10 @@ fn running(id: &str) -> bool {
     tmux::panes().get(&name).is_some_and(|i| !i.command.is_empty() && !is_shell(&i.command))
 }
 
-pub fn start(p: &Proc) -> anyhow::Result<()> {
+pub fn start(p: &Proc, env: &[(String, String)]) -> anyhow::Result<()> {
     let name = tmux::session_name(&p.id);
     if !tmux::has_session(&name) {
-        tmux::new_session(&name, &config::resolve_cwd(&p.cwd), &[], None)?;
+        tmux::new_session(&name, &config::resolve_cwd(&p.cwd), env, None)?;
         std::thread::sleep(Duration::from_millis(300));
     } else if running(&p.id) {
         return Ok(());

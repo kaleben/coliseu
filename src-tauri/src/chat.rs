@@ -482,6 +482,7 @@ fn open_reserved(term_id: &str) -> Result<ChatState, String> {
         c.cwd = cwd.clone();
         c.args = args.clone();
     }
+    crate::shell::check_launch(term_id, &cwd)?;
     let env: serde_json::Map<String, Value> = accounts::term_env(term_id).into_iter().map(|(k, v)| (k, Value::String(v))).collect();
     let epoch = send_op(json!({
         "op": "start", "chatId": term_id, "cwd": cwd, "resume": resume, "env": env,

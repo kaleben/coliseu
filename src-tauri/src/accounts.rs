@@ -669,10 +669,14 @@ fn sync_dirs() {
         let (Some(d), p) = (dir_creds(&dir), read_json(&pfile)) else { continue };
         if let Some(oauth) = dir_oauth(&dir) {
             let uuid = oauth["accountUuid"].as_str().map(str::to_owned);
-            if uuid != prof.account_uuid {
+            if prof.account_uuid.is_none() {
                 let fresh = profile_from_oauth(&prof.id, &oauth, &d);
                 prof = Profile { alias: prof.alias, config_dir: prof.config_dir, ..fresh };
                 let _ = save_profile(&prof, &d);
+                continue;
+            }
+            if !same_identity(&prof.oauth_account, &oauth) {
+                eprintln!("[coliseu] a pasta {} está em outra conta ({:?}); o perfil {} não muda", dir.display(), uuid, prof.id);
                 continue;
             }
         }
@@ -747,16 +751,63 @@ pub fn term_link_path(term_id: &str) -> PathBuf {
     term_dir().join(term_id)
 }
 
+fn term_account_dir() -> PathBuf {
+    let mut d = term_dir().into_os_string();
+    d.push("-account");
+    d.into()
+}
+
+pub fn term_account_path(term_id: &str) -> PathBuf {
+    term_account_dir().join(term_id)
+}
+
+pub fn scopes_path() -> PathBuf {
+    let mut d = term_account_dir().into_os_string();
+    d.push("-scopes");
+    d.into()
+}
+
+fn blocked_dir() -> PathBuf {
+    base().join("blocked")
+}
+
+fn term_account_spec(term_id: &str) -> String {
+    let Some(id) = term_target(term_id) else { return "blocked\n".to_owned() };
+    match config_dir_of(&id) {
+        Some(dir) => format!("dir\n{}\n{id}\n", dir.display()),
+        None => format!("store\n{}\n{id}\n", term_link_path(term_id).display()),
+    }
+}
+
+pub fn write_term_account(term_id: &str, blocked: bool) -> anyhow::Result<()> {
+    let spec = if blocked { "blocked\n".to_owned() } else { term_account_spec(term_id) };
+    fs::create_dir_all(term_account_dir())?;
+    let path = term_account_path(term_id);
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    fs::write(&tmp, spec)?;
+    fs::rename(tmp, path)?;
+    Ok(())
+}
+
 /// `None` = segue a conta global.
 pub fn set_term_account(term_id: &str, account: Option<&str>) -> anyhow::Result<()> {
+    write_term_account(term_id, true)?;
+    apply_term_account(term_id, account)?;
+    write_term_account(term_id, false)
+}
+
+fn apply_term_account(term_id: &str, account: Option<&str>) -> anyhow::Result<()> {
     let target = match account {
         Some(id) if profile_dir(id).is_dir() => profile_dir(id),
         Some(_) => anyhow::bail!("{}", tr("conta não encontrada")),
-        None => current_link(),
+        None => {
+            fs::create_dir_all(blocked_dir())?;
+            blocked_dir()
+        }
     };
     fs::create_dir_all(term_dir())?;
     relink(&target, &term_link_path(term_id))?;
-    if account.is_some_and(|id| config_dir_of(id).is_some()) {
+    if account.is_none_or(|id| config_dir_of(id).is_some()) {
         if KEYCHAIN {
             kc_delete(&kc_service_for(&term_link_path(term_id)));
             TERM_SEEN.lock().remove(term_id);
@@ -782,6 +833,9 @@ pub fn set_term_account(term_id: &str, account: Option<&str>) -> anyhow::Result<
 /// Conta (id do perfil) para onde o link do terminal aponta.
 fn term_target(term_id: &str) -> Option<String> {
     let t = fs::read_link(term_link_path(term_id)).ok()?;
+    if t == blocked_dir() {
+        return None;
+    }
     if t == current_link() {
         return active_id();
     }
@@ -884,11 +938,13 @@ pub fn remove_term(term_id: &str) {
         TERM_SEEN.lock().remove(term_id);
     }
     let _ = fs::remove_file(term_link_path(term_id));
+    let _ = fs::remove_file(term_account_path(term_id));
 }
 
 /// Remove links de terminais que não existem mais.
 pub fn prune_terms(live: &[String]) {
-    for e in fs::read_dir(term_dir()).into_iter().flatten().flatten() {
+    let dirs = [term_dir(), term_account_dir()];
+    for e in dirs.iter().flat_map(|d| fs::read_dir(d).into_iter().flatten().flatten()) {
         let n = e.file_name().to_string_lossy().into_owned();
         if !live.contains(&n) {
             remove_term(&n);
