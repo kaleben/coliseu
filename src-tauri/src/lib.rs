@@ -18,6 +18,7 @@ mod platform;
 mod procinfo;
 mod procs;
 mod docker;
+mod horas;
 mod notes;
 pub mod i18n;
 mod prs;
@@ -1192,6 +1193,11 @@ async fn terms_status() -> HashMap<String, TermStatus> {
     .unwrap_or_default()
 }
 
+#[tauri::command]
+fn work_hours() -> horas::Horas {
+    horas::todas()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     platform::ensure_utf8_locale();
@@ -1206,6 +1212,7 @@ pub fn run() {
         accounts::sync_mirror();
     });
     let state = AppState { cfg: Arc::new(Mutex::new(cfg)), ..Default::default() };
+    horas::iniciar(state.cfg.clone());
     // Snapshots para restaurar após reboot (só grava terminais com atividade).
     let snap_cfg = state.cfg.clone();
     std::thread::spawn(move || loop {
@@ -1374,6 +1381,7 @@ pub fn run() {
             push_devices,
             notify,
             terms_status,
+            work_hours,
             setup_check,
             setup_projects,
             voice_set,
