@@ -1057,5 +1057,6 @@
   "Voz pronta. Use o 🔊 na barra de abas para ouvir as respostas de um terminal.": "Voice ready. Use the 🔊 in the tab bar to hear a terminal's replies.",
   "Vozes da comunidade ou treinadas por você: escolha o <code>.onnx</code> (o <code>.onnx.json</code> precisa estar ao lado).": "Community voices or ones you trained: choose the <code>.onnx</code> (the <code>.onnx.json</code> must be next to it).",
   "Vozes instaladas": "Installed voices",
-  "XInput2 indisponível: {e}": "XInput2 unavailable: {e}"
+  "XInput2 indisponível: {e}": "XInput2 unavailable: {e}",
+  "Horas com o Claude processando: hoje {h} · 7 dias {s} · este mês {m} · total {total}": "Hours with Claude working: today {h} · 7 days {s} · this month {m} · total {total}"
 }

@@ -259,6 +259,22 @@ button.link { background: none; border: none; padding: 0 4px; color: var(--accen
 .group.active > .group-head .gname { color: var(--text); }
 .group:not(.active) > .group-head .gname { color: var(--text-2); }
 .group-head .count { display: flex; align-items: center; gap: 4px; }
+.group-head .horas {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.group-head .horas svg { color: var(--muted); flex: none; }
 .group-head .num { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; min-width: 14px; text-align: right; }
 .gactions { display: none; align-items: center; }
 .group-head:hover .gactions { display: flex; }

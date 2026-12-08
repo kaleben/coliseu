@@ -338,6 +338,7 @@ export interface Transport {
   pushDevices(): Promise<PushDevice[]>;
   onFocusTerm(cb: (id: string) => void): void;
   termsStatus(): Promise<Record<string, TermStatus>>;
+  workHours(): Promise<Record<string, Record<string, number>>>;
   onTermExit(cb: (e: { id: string; gone: boolean }) => void): void;
   clipboardRead(): Promise<string>;
   clipboardWrite(text: string): Promise<void>;
@@ -498,6 +499,7 @@ export const tauriTransport: Transport = {
   pushDevices: () => invoke("push_devices"),
   onFocusTerm: (cb) => void listen<string>("focus-term", (e) => cb(e.payload)),
   termsStatus: () => invoke("terms_status"),
+  workHours: () => invoke("work_hours"),
   onTermExit: (cb) => void listen<{ id: string; gone: boolean }>("term-exit", (e) => cb(e.payload)),
   clipboardRead: () => readText(),
   clipboardWrite: (t) => writeText(t),
@@ -718,6 +720,7 @@ function createWsTransport(): Transport {
     pushDevices: () => call("push_devices"),
     onFocusTerm: () => {},
     termsStatus: () => call("terms_status"),
+    workHours: () => call("work_hours"),
     onTermExit: (cb) => void exitListeners.push(cb),
     clipboardRead: async () => {
       try {

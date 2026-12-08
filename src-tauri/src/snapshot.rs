@@ -168,6 +168,18 @@ pub fn has_snapshot(id: &str) -> bool {
     term_dir(id).join("meta.json").exists()
 }
 
+pub fn claude_sessions() -> HashMap<String, String> {
+    fs::read_dir(dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let meta: Meta = serde_json::from_slice(&fs::read(e.path().join("meta.json")).ok()?).ok()?;
+            Some((meta.claude?.session_id, e.file_name().to_string_lossy().into_owned()))
+        })
+        .collect()
+}
+
 pub fn remove(id: &str) {
     let _ = fs::remove_dir_all(term_dir(id));
     STATE.lock().remove(id);

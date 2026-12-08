@@ -682,6 +682,7 @@ function renderSidebar() {
             ${nWait ? `<b class="pill s-waiting" title="${t("aguardando você")}">${nWait}</b>` : ""}
             ${nBusy ? `<b class="pill s-busy" title="${t("processando")}">${nBusy}</b>` : ""}
             ${nDone ? `<b class="pill s-done" title="${t("concluído (não visto)")}">${nDone}</b>` : ""}
+            ${horasChip(g.id)}
             <span class="num">${terms.length}</span>
           </span>
           <span class="gactions">
@@ -1799,6 +1800,40 @@ function detectEvents(prev: Record<string, TermStatus>, next: Record<string, Ter
 }
 
 let lastRender = 0;
+let horas: Record<string, Record<string, number>> = {};
+let horasLidas = 0;
+
+function diaLocal(d: Date) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function fmtHoras(seg: number) {
+  const m = Math.round(seg / 60);
+  return m < 60 ? `${m}min` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`;
+}
+
+function horasChip(gid: string) {
+  const dias = Object.entries(horas[gid] ?? {});
+  if (!dias.length) return "";
+  const now = new Date();
+  const hoje = diaLocal(now);
+  const semana = diaLocal(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6));
+  const mes = hoje.slice(0, 8);
+  let h = 0, s = 0, m = 0, total = 0;
+  for (const [d, v] of dias) {
+    total += v;
+    if (d === hoje) h += v;
+    if (d >= semana) s += v;
+    if (d.startsWith(mes)) m += v;
+  }
+  const title = t("Horas com o Claude processando: hoje {h} · 7 dias {s} · este mês {m} · total {total}", {
+    h: fmtHoras(h),
+    s: fmtHoras(s),
+    m: fmtHoras(m),
+    total: fmtHoras(total),
+  });
+  return `<span class="horas" title="${esc(title)}">${icon("clock", 11)}${fmtHoras(h)}</span>`;
+}
 /** Recursos que acompanham as transições do status (Host.aoStatus). */
 const statusOuvintes = new Set<(antes: Record<string, TermStatus>, depois: Record<string, TermStatus>) => void>();
 
@@ -1847,6 +1882,10 @@ async function readStatus() {
       if (after === "busy") recording.delete(tid); // enviou: o ditado acabou
     }
     for (const tid of unseen) if (!next[tid]?.claude) unseen.delete(tid);
+    if (Date.now() - horasLidas > 30_000) {
+      horasLidas = Date.now();
+      horas = await api.workHours().catch(() => horas);
+    }
     detectEvents(status, next);
     for (const cb of statusOuvintes) cb(status, next);
     trackStates(next);
