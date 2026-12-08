@@ -159,6 +159,12 @@ fn ensure_zdotdir() -> std::io::Result<PathBuf> {
     Ok(d)
 }
 
+pub fn refresh() {
+    if let Err(e) = ensure_zdotdir() {
+        eprintln!("[coliseu] integração do zsh não gravada: {e}");
+    }
+}
+
 pub fn term_env(term_id: &str) -> Vec<(String, String)> {
     let mut env = accounts::term_env(term_id);
     env.push(("COLISEU_TERM_ACCOUNT".into(), accounts::term_account_path(term_id).to_string_lossy().into_owned()));

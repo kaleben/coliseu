@@ -309,6 +309,7 @@ fn docker_open() -> Res<()> {
 #[tauri::command]
 fn set_lang(lang: String) {
     i18n::set_lang(&lang);
+    shell::refresh();
 }
 
 #[tauri::command]
